@@ -60,7 +60,13 @@ struct Slot: Identifiable, Codable, Equatable {
         return CGRect(
             x: max(0, min(1 - width, r.minX)), y: max(0, min(1 - height, r.minY)), width: width, height: height)
     }
-    static func new(_ kind: Kind, among others: [Slot]) -> Slot {
+    static func new(_ kind: Kind, among others: [Slot]) -> Slot? {
+        let center = CGPoint(x: 0.5, y: 0.5)
+        if let matching = matchingSize(for: kind, near: center, among: others) {
+            guard let rect = fitted(size: matching, at: center, avoiding: others.map(\.rect), allowShrink: false)
+            else { return nil }
+            return Slot(kind, rect.minX, rect.minY, rect.width, rect.height)
+        }
         let dims = kind.sizing.preferred
         let size = (dims.width, dims.height)
         var best = Slot(kind, 0.03, 0.03, size.0, size.1)
