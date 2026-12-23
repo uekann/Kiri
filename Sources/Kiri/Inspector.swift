@@ -67,7 +67,9 @@ struct Inspector: View {
                     case .layout:
                         if let id = studio.replacing, let slot = studio.current.slots.first(where: { $0.id == id }) {
                             ReplacementPicker(studio: studio, slot: slot)
-                        } else { LayoutPane(studio: studio) }
+                        } else {
+                            LayoutPane(studio: studio)
+                        }
                     case .wallpaper: WallpaperPane(studio: studio)
                     case .display: DisplayPane(studio: studio)
                     case .sources: SourcePane(studio: studio)
@@ -106,7 +108,7 @@ struct LayoutPane: View {
             Button(studio.current.builtin ? "初期状態に戻す" : "削除", role: .destructive) { studio.resetCurrent() }
         }
         FieldSlider(label: "外周の余白", value: $studio.current.margin, range: 0...0.20)
-        if studio.editing { Note("プレビュー上でドラッグすると移動できます。選択した枠の右下をドラッグするとサイズが変わります。") }
+        if studio.editing { Note("枠を点線内にドラッグすると、表示された位置に入ります。列の外に出すと単独で配置できます。列の移動は上部の「列」マークをお使いください。") }
         VStack(spacing: 9) {
             HStack {
                 Text("ウィジェット").foregroundStyle(Color.quiet)
@@ -131,7 +133,7 @@ struct LayoutPane: View {
             }
             if studio.current.slots.isEmpty { Note("「追加」から最初のウィジェットをお選びください。") }
             VStack(spacing: 1) {
-                ForEach(studio.current.slots) { slot in
+                ForEach(studio.current.inspectorSlots) { slot in
                     HStack(spacing: 8) {
                         Button {
                             studio.selected = slot.id
@@ -141,6 +143,13 @@ struct LayoutPane: View {
                                     .foregroundStyle(studio.selected == slot.id ? Color.sea : Color.quiet)
                                 Text(slot.kind.title).lineLimit(1)
                                 Spacer(minLength: 0)
+                                if let id = slot.columnID {
+                                    Text("列\(studio.current.columnNumber(id))").font(
+                                        .system(size: 10, weight: .semibold)
+                                    )
+                                    .foregroundStyle(Color.sea).padding(.horizontal, 5).padding(.vertical, 2)
+                                    .background(Color.sea.opacity(0.09), in: RoundedRectangle(cornerRadius: 4))
+                                }
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain)
                         Button {
@@ -163,7 +172,8 @@ struct LayoutPane: View {
                 }
             }.clipShape(RoundedRectangle(cornerRadius: 10))
             if let slot = studio.current.slots.first(where: { $0.id == studio.selected }),
-               studio.editing || slot.columnID != nil {
+                studio.editing || slot.columnID != nil
+            {
                 SizeControls(studio: studio, slot: slot)
             } else {
                 Note("右端の矢印で列幅を保って入れ替えます。「追加」から縦リストを作成できます。")
@@ -410,7 +420,7 @@ struct ChannelForm: View {
                 ForEach(ChannelMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
             if studio.library.sources.mode(kind) == .local {
-                NoticeAccess(studio: studio)
+                NoticeAccess(studio: studio, monitor: studio.hub.local, kind: kind)
             } else if studio.library.sources.mode(kind) == .api {
                 Note(
                     kind == .slack
@@ -561,20 +571,58 @@ struct AssistantForm: View {
 }
 struct NoticeAccess: View {
     @ObservedObject var studio: Studio
+    @ObservedObject var monitor: LocalMessages
+    let kind: Kind
     @State private var trusted = LocalMessages.trusted
+    @State private var checked = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Note("Bot やワークスペース管理者の承認は不要です。Mac に届いたバナーと Dock のバッジを表示します。通知されていない履歴は取得しません。")
+        VStack(alignment: .leading, spacing: 9) {
+            Note("Bot は不要です。Mac に届く新しい通知と Dock のバッジを表示します。過去の投稿は取得しません。")
             if trusted {
-                Label("Mac のアクセシビリティ許可済み", systemImage: "checkmark.circle").font(.caption)
+                Label("この Kiri はアクセシビリティ許可済みです", systemImage: "checkmark.circle.fill")
+                    .font(.caption).foregroundStyle(Color.sea)
+                if monitor.targets.contains(kind) {
+                    Note(
+                        monitor.state == .limited
+                            ? "通知センターへの接続を再試行しています。Dock のバッジは定期的に確認します。"
+                            : "通知を待っています。\(kind.title) のバナーと通知プレビューをオンにしてください。")
+                }
             } else {
-                Note("「アクセシビリティ」で Kiri を許可し、対象アプリの通知とプレビューをオンにしてください。")
+                Label("この Kiri では許可を確認できません", systemImage: "exclamationmark.circle")
+                    .font(.caption).foregroundStyle(.orange)
+                Note("「アクセシビリティ」で Kiri を許可してください。すでにオンの場合は、古い Kiri を一覧から外し、次のアプリを追加し直してください。")
+                Text(Bundle.main.bundleURL.path).font(.caption.monospaced()).textSelection(.enabled)
+                    .foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+                Button("この Kiri を Finder で表示") {
+                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                }.buttonStyle(.link)
                 Button("アクセシビリティ設定を開く") { LocalMessages.requestPermission() }
             }
-        }.onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            trusted = LocalMessages.trusted
-            studio.refreshVisible()
+            HStack {
+                Button("許可を再確認") {
+                    recheck()
+                    checked = true
+                }
+                if checked { Text(trusted ? "許可済み" : "未許可").font(.caption).foregroundStyle(Color.quiet) }
+            }
+            if !studio.current.slots.contains(where: { $0.kind == kind }) {
+                Note("現在のテンプレートに \(kind.title) はありません。「配置」でウィジェットを追加してください。")
+                Button("\(kind.title) をプレビューに追加") { studio.add(kind) }.buttonStyle(.link)
+            } else if studio.library.draft.hidePrivate && !studio.display.builtin {
+                Note("外部画面の非表示設定が有効です。内蔵画面のプレビューで確認できます。")
+            }
         }
+        .onAppear { trusted = LocalMessages.trusted }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            recheck()
+        }
+    }
+
+    private func recheck() {
+        trusted = LocalMessages.trusted
+        studio.refreshVisible()
+        studio.hub.recheckNotifications()
     }
 }
 
@@ -590,6 +638,7 @@ struct WidgetReplacementMenu: View {
             }
         }
         Divider()
+        ColumnMenu(studio: studio, slot: slot)
         Button("高さを自動調整") { studio.replace(slot, with: slot.kind, reset: true) }
         Button("取り除く", role: .destructive) { studio.remove(slot) }
     }

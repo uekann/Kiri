@@ -416,6 +416,10 @@ struct Painter {
             entries = entries.filter { ($0.endDate ?? .distantFuture) > s.now && ($0.date ?? .distantPast) < horizon }
         }
         if entries.isEmpty {
+            if kind == .slack || kind == .discord {
+                empty(kind, s.chatPlaceholder(kind))
+                return
+            }
             let fallback =
                 [.sessions, .claudeSessions, .gravitySessions].contains(kind)
                 ? "セッションがありません"

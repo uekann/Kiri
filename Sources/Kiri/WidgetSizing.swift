@@ -105,7 +105,7 @@ extension Slot {
         guard
             let r = vacant(
                 size, near: CGPoint(x: 0.5, y: 0.5),
-                avoiding: others.filter { $0.columnID == nil }.map(\.rect) + reserved)
+                avoiding: others.map(\.rect) + reserved)
         else { return nil }
         return Slot(kind, r.minX, r.minY, r.width, r.height)
     }
@@ -118,10 +118,16 @@ struct WidgetColumn: Codable, Equatable, Identifiable {
     var widthTier = 2
     var gap = 0.25
     var capacity = 10
+    // A designer can choose an exact width between the three grid sizes.
+    var templateWidth: Double?
+    // An authored column keeps its original spacing until the first edit that packs its rows.
+    var packed: Bool?
+    var width: Double { widthTier == 0 ? (templateWidth ?? WidgetGrid.width(2)) : WidgetGrid.width(widthTier) }
+    var isTemplate: Bool { templateWidth != nil }
     var bounds: CGRect {
         CGRect(
             origin: origin,
-            size: CGSize(width: WidgetGrid.width(widthTier), height: Double(capacity) * WidgetGrid.unit))
+            size: CGSize(width: width, height: Double(capacity) * WidgetGrid.unit))
     }
 }
 
@@ -129,7 +135,21 @@ extension Layout {
     var reservations: [CGRect] { (columns ?? []).map(\.bounds) }
     func column(_ id: UUID?) -> WidgetColumn? { columns?.first { $0.id == id } }
 
-    private func obstacles(excluding slotID: UUID? = nil, columnID: UUID? = nil) -> [CGRect] {
+    /// Use an existing column only if its reserved space leaves no room for a free widget.
+    mutating func addWidget(_ kind: Kind) -> UUID? {
+        if let item = Slot.new(kind, among: slots, reserved: reservations) {
+            slots.append(item)
+            return item.id
+        }
+        let width = kind.sizing.preferred.width
+        let candidates = (columns ?? []).sorted { abs($0.width - width) < abs($1.width - width) }
+        for list in candidates {
+            if let item = append(kind, to: list.id) { return item }
+        }
+        return nil
+    }
+
+    func obstacles(excluding slotID: UUID? = nil, columnID: UUID? = nil) -> [CGRect] {
         slots.filter { $0.id != slotID && $0.columnID == nil }.map(\.rect)
             + (columns ?? []).filter { $0.id != columnID }.map(\.bounds)
     }
@@ -151,10 +171,13 @@ extension Layout {
     mutating func replace(_ id: UUID, with kind: Kind, reset: Bool = false) -> Bool {
         guard let index = slots.firstIndex(where: { $0.id == id }) else { return false }
         var slot = slots[index]
-        if let columnID = slot.columnID {
+        let list = column(slot.columnID)
+        if let columnID = slot.columnID, list?.isTemplate != true || list?.packed == true {
             var copy = self
+            if slot.kind != kind { copy.slots[index].freeSize = nil }
             copy.slots[index].kind = kind
             copy.slots[index].heightTier = nil
+            copy.slots[index].rect.size.height = 0
             guard copy.arrange(columnID) else { return false }
             self = copy
             return true
@@ -167,9 +190,14 @@ extension Layout {
         let saved = sizes[key].flatMap { abs($0.width - base.width) < 0.00001 ? $0.height : nil }
         let height = reset ? kind.naturalHeight(width: base.width) : (saved ?? kind.naturalHeight(width: base.width))
         let center = base.midY
-        var top = 0.0
-        var bottom = 1.0
-        for neighbor in obstacles(excluding: id) where neighbor.minX < base.maxX && neighbor.maxX > base.minX {
+        var top = list?.bounds.minY ?? 0
+        var bottom = list?.bounds.maxY ?? 1
+        let neighbors =
+            obstacles(excluding: id, columnID: list?.id)
+            + slots.compactMap { other in
+                other.id != id && other.columnID != nil && other.columnID == list?.id ? other.rect : nil
+            }
+        for neighbor in neighbors where neighbor.minX < base.maxX && neighbor.maxX > base.minX {
             if neighbor.maxY <= center {
                 top = max(top, neighbor.maxY + min(0.004, max(0, base.minY - neighbor.maxY)))
             } else if neighbor.minY >= center {
@@ -180,13 +208,14 @@ extension Layout {
         }
         // Expand vertically, consuming adjacent empty space without crossing another widget.
         let available = bottom - top
-        guard available + 0.000001 >= min(height, 0.075) else { return false }
+        guard available + 0.000001 >= min(height, list == nil ? 0.075 : min(0.075, base.height)) else { return false }
         let h = min(available, height)
         let y = max(top, min(center - h / 2, bottom - h))
         let rect = CGRect(x: base.minX, y: y, width: base.width, height: h)
-        guard !obstacles(excluding: id).contains(where: { rect.intersects($0) }) else { return false }
+        guard !neighbors.contains(where: { rect.intersects($0) }) else { return false }
         sizes[key] = CGSize(width: base.width, height: height)
         slot.kind = kind
+        slot.heightTier = nil
         slot.rect = rect
         slot.designFrame = base
         slot.anchor = CGPoint(x: base.midX, y: center)
@@ -195,22 +224,29 @@ extension Layout {
         return true
     }
 
-    /// All list edits are committed atomically, including the position of every following member.
-    private mutating func arrange(_ id: UUID) -> Bool {
-        guard let list = column(id), (1...13).contains(list.capacity), (0...3).contains(list.gap),
-            CGRect(x: 0, y: 0, width: 1, height: 1).contains(list.bounds),
-            !obstacles(columnID: id).contains(where: { list.bounds.intersects($0) })
-        else { return false }
-        var used = 0.0
+    private func fits(_ list: WidgetColumn) -> Bool {
+        (1...13).contains(list.capacity) && (0...3).contains(list.gap) && (0...3).contains(list.widthTier)
+            && (0.08...1).contains(list.width) && CGRect(x: 0, y: 0, width: 1, height: 1).contains(list.bounds)
+            && !obstacles(columnID: list.id).contains(where: { list.bounds.intersects($0) })
+    }
+
+    /// Structural edits pack a list once, on a copy. Existing template members retain their authored heights.
+    mutating func arrange(_ id: UUID) -> Bool {
+        guard let list = column(id), fits(list) else { return false }
+        if list.isTemplate, let i = columns?.firstIndex(where: { $0.id == id }) { columns?[i].packed = true }
+        var y = list.origin.y
         for i in slots.indices where slots[i].columnID == id {
-            let units = slots[i].heightTier ?? slots[i].kind.defaultHeightTier
-            guard (1...3).contains(units), used + Double(units) <= Double(list.capacity) + 0.000001 else {
-                return false
-            }
-            slots[i].rect = CGRect(
-                x: list.origin.x, y: list.origin.y + used * WidgetGrid.unit,
-                width: list.bounds.width, height: WidgetGrid.height(units))
-            used += Double(units) + list.gap
+            let slot = slots[i]
+            let tier = slot.heightTier ?? slot.kind.defaultHeightTier
+            guard (1...3).contains(tier) else { return false }
+            let height =
+                list.isTemplate && slot.heightTier == nil && slot.rect.height > 0
+                ? slot.rect.height : WidgetGrid.height(tier)
+            guard y + height <= list.bounds.maxY + 1e-9 else { return false }
+            slots[i].rect = CGRect(x: list.origin.x, y: y, width: list.width, height: height)
+            slots[i].anchor = nil
+            slots[i].designFrame = nil
+            y += height + list.gap * WidgetGrid.unit
         }
         return true
     }
@@ -247,8 +283,30 @@ extension Layout {
         var updated = list
         updated.origin.x = max(0, min(1 - list.bounds.width, list.origin.x))
         updated.origin.y = max(0, min(1 - list.bounds.height, list.origin.y))
+        guard let original = column(list.id), fits(updated) else { return false }
         copy.columns?[i] = updated
-        guard copy.arrange(list.id) else { return false }
+        if original.gap != updated.gap {
+            guard copy.arrange(list.id) else { return false }
+        } else {
+            // Moving the list by its handle or changing its limit must not reset the template's spacing.
+            for index in copy.slots.indices where copy.slots[index].columnID == list.id {
+                var slot = copy.slots[index]
+                let dx = updated.origin.x - original.origin.x
+                let dy = updated.origin.y - original.origin.y
+                slot.rect = slot.rect.offsetBy(dx: dx, dy: dy)
+                if original.width != updated.width {
+                    slot.rect.origin.x = updated.origin.x
+                    slot.rect.size.width = updated.width
+                    slot.anchor = nil
+                    slot.designFrame = nil
+                } else {
+                    slot.designFrame = slot.designFrame?.offsetBy(dx: dx, dy: dy)
+                    if let anchor = slot.anchor { slot.anchor = CGPoint(x: anchor.x + dx, y: anchor.y + dy) }
+                }
+                guard slot.rect.maxY <= updated.bounds.maxY + 1e-9 else { return false }
+                copy.slots[index] = slot
+            }
+        }
         self = copy
         return true
     }
@@ -274,13 +332,7 @@ extension Layout {
     mutating func removeSlot(_ id: UUID) {
         guard let slot = slots.first(where: { $0.id == id }) else { return }
         slots.removeAll { $0.id == id }
-        if let list = slot.columnID {
-            if !slots.contains(where: { $0.columnID == list }) {
-                columns?.removeAll { $0.id == list }
-            } else {
-                _ = arrange(list)
-            }
-        }
+        if let list = slot.columnID { _ = compactAfterRemoval(list) }
     }
 
     mutating func ungroup(_ id: UUID) {
@@ -288,6 +340,7 @@ extension Layout {
         for index in slots.indices where slots[index].columnID == id {
             slots[index].columnID = nil
             slots[index].heightTier = nil
+            slots[index].freeSize = nil
         }
     }
 }

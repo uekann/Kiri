@@ -13,6 +13,11 @@ struct Snapshot {
     var messages: [Kind: String] = [:]
     var allowances = [Kind: [Allowance]]()
     var badges = [Kind: String]()
+    var chatStates = [Kind: ChatState]()
+    func chatPlaceholder(_ kind: Kind) -> String {
+        (chatStates[kind] ?? .local(.idle)).placeholder(
+            badge: badges[kind], error: messages[kind], loaded: entries[kind] != nil)
+    }
     var city = ""
     func track(_ kind: Kind) -> Track? {
         if kind != .playing { return tracks[kind] }
@@ -68,6 +73,7 @@ final class LiveData {
     let changed = PassthroughSubject<Set<Kind>, Never>()
     let calendar = GoogleCalendar()
     let local = LocalMessages()
+    private var monitored = Set<Kind>()
     private var forceCalendar = false
     private let cliQueue = DispatchQueue(label: "Kiri.usage", qos: .utility)
     private var loadingAgents = Set<Job>()
@@ -125,6 +131,9 @@ final class LiveData {
             .receive(on: RunLoop.main).sink { [weak self] note in
                 guard let self, let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 else { return }
+                if app.bundleIdentifier == "com.apple.notificationcenterui", !self.monitored.isEmpty {
+                    self.refreshChat(force: true)
+                }
                 for (kind, job) in [(Kind.spotify, Job.spotify), (.music, .music)]
                 where app.bundleIdentifier == Automation.bundle(kind) {
                     self.snapshot.tracks[kind] = nil
@@ -142,13 +151,10 @@ final class LiveData {
                 let previous = self.snapshot.entries[kind]
                 var entries = (previous ?? []).filter { now.timeIntervalSince($0.date ?? .distantPast) < 3600 }
                 for banner in banners where banner.kind == kind { entries = banner.inserting(into: entries, at: now) }
-                let note = entries.isEmpty ? (badges[kind].map { "Dock のバッジ  " + $0 } ?? "Mac の通知を待っています") : nil
-                if previous != entries || self.snapshot.badges[kind] != badges[kind]
-                    || self.snapshot.messages[kind] != note
-                {
+                if previous != entries || self.snapshot.badges[kind] != badges[kind] {
                     self.snapshot.entries[kind] = entries
                     self.snapshot.badges[kind] = badges[kind]
-                    self.snapshot.messages[kind] = note
+                    self.snapshot.messages[kind] = nil
                     self.changed.send([kind])
                 }
             }
@@ -165,19 +171,34 @@ final class LiveData {
                 self?.tick()
             }.store(in: &observers)
     }
-    func update(_ kinds: Set<Kind>, options new: Preferences, force: Bool = false, placed: Set<Kind> = []) {
-        let monitored = kinds.union(placed).intersection([.slack, .discord]).filter { new.mode($0) == .local }
-        let before = local.targets
+    func recheckNotifications() { refreshChat(force: true) }
+
+    // Permission and delivery are separate. A widget can render the actual state before the first AX read,
+    // even when no app has posted a banner and the Dock has no badge.
+    private func refreshChat(force: Bool) {
+        let oldTargets = local.targets
         local.listen(monitored, force: force)
-        if before != local.targets {
-            for kind in before.symmetricDifference(local.targets) { next[kind == .slack ? .slack : .discord] = nil }
+        for kind in oldTargets.symmetricDifference(local.targets) {
+            next[kind == .slack ? .slack : .discord] = nil
         }
-        for kind in before.subtracting(local.targets) {
-            snapshot.entries[kind] = nil
-            snapshot.badges[kind] = nil
-            snapshot.messages[kind] = nil
+        for kind in [Kind.slack, .discord] {
+            let state = ChatState(kind, options: options, monitor: local.state)
+            let noAccess = options.mode(kind) == .local && !local.targets.contains(kind)
+            let stale = noAccess && (snapshot.entries[kind] != nil || snapshot.badges[kind] != nil)
+            guard snapshot.chatStates[kind] != state || stale else { continue }
+            if noAccess {
+                snapshot.entries[kind] = nil
+                snapshot.badges[kind] = nil
+                snapshot.messages[kind] = nil
+            }
+            snapshot.chatStates[kind] = state
             changed.send([kind])
         }
+    }
+
+    func update(_ kinds: Set<Kind>, options new: Preferences, force: Bool = false, placed: Set<Kind> = []) {
+        monitored = kinds.union(placed).intersection([.slack, .discord]).filter { new.mode($0) == .local }
+        let before = local.targets
         if force { forceCalendar = true }
         if initial || new != options || force {
             version += 1
@@ -218,8 +239,10 @@ final class LiveData {
             snapshot.city = new.city
             options = new
             changed.send(Set(Kind.allCases))
-        } else if kinds == visible && before == local.targets {
-            return
+            refreshChat(force: force)
+        } else {
+            refreshChat(force: false)
+            if kinds == visible && before == local.targets { return }
         }
         if visible.isEmpty && !kinds.isEmpty {
             next[.minute] = .distantPast
@@ -287,6 +310,7 @@ final class LiveData {
             changed.send([.battery])
         }
         var deadline: Date?
+        var sampledChat = false
         for job in Job.allCases where needed(job) {
             if (next[job] ?? .distantPast) <= now {
                 next[job] = now.addingTimeInterval(job.interval(saving: saving))
@@ -317,14 +341,11 @@ final class LiveData {
                 case .slack, .discord:
                     let kind: Kind = job == .slack ? .slack : .discord
                     if options.mode(kind) == .local {
-                        next[job] = now.addingTimeInterval(saving ? 180 : 60)
-                        local.listen(local.targets.union([kind]), force: true)
-                        if !local.targets.contains(kind) {
-                            snapshot.messages[kind] = "「連携」で Mac の通知を許可"
-                            snapshot.entries[kind] = nil
-                            snapshot.badges[kind] = nil
-                            changed.send([kind])
+                        if !sampledChat {
+                            refreshChat(force: true)
+                            sampledChat = true
                         }
+                        next[job] = now.addingTimeInterval(saving ? 180 : 60)
                     } else {
                         loadWeb(job)
                     }
