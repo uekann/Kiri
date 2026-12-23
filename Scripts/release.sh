@@ -10,7 +10,7 @@ export MACOSX_DEPLOYMENT_TARGET="$(plutil -extract LSMinimumSystemVersion raw Sc
 version="$(plutil -extract CFBundleShortVersionString raw Scripts/Info.plist)"
 mkdir -p .build/releases
 work="$(mktemp -d "$PWD/.build/release.XXXXXXXX")"
-archive="$PWD/.build/releases/Kiri-$version-macOS-arm64.zip"
+archive="$PWD/.build/releases/Kiri-$version.zip"
 
 # A Homebrew bottle can be specific to the build host's OS and architecture.
 src="$work/media-control"

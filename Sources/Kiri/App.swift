@@ -133,13 +133,21 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             window.delegate = self
             studio.previewSoon()
         }
-        NSApp.activate(ignoringOtherApps: true)
+        // A menu-bar accessory does not own the main menu. Activate after the status menu finishes tracking.
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         window.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async { [weak self] in
+            guard let editor = self?.window, editor.isVisible else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            editor.makeKeyAndOrderFront(nil)
+        }
         studio.refreshVisible()
     }
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow, closing === window else { return }
+        studio.replacing = nil
         studio.closePreview()
+        NSApp.setActivationPolicy(.accessory)
         window = nil
     }
     @MainActor @objc private func checkForUpdate() { KiriUpdates.shared.check() }

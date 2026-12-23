@@ -25,7 +25,7 @@ func verify(_ directory: URL) throws -> Bool {
             element.children?.first(where: { $0.localName == name })?.stringValue == value
         else { return false }
     }
-    let name = "Kiri-\(version)-macOS-arm64.zip"
+    let name = "Kiri-\(version).zip"
     let zip = try Data(contentsOf: directory.appendingPathComponent(name))
     guard
         link.attribute(forName: "url")?.stringValue
