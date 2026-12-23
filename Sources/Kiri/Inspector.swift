@@ -153,7 +153,7 @@ struct LayoutPane: View {
                         studio.selected == slot.id ? Color.sea.opacity(0.12) : Color.white.opacity(0.041))
                 }
             }.clipShape(RoundedRectangle(cornerRadius: 10))
-            if !studio.editing { Note("右端の矢印から入れ替えると、種類に合わせてサイズを調整します。周囲に重なる場合は近くの空きに移します。") }
+            if !studio.editing { Note("右端の矢印から入れ替えられます。同じ種類がある場合は、近くにあるものと幅と高さをそろえます。") }
         }
         Divider()
         Heading("スタイル")
@@ -602,6 +602,12 @@ struct WidgetReplacementMenu: View {
             }
         }
         Divider()
+        if let size = Slot.matchingSize(
+            for: slot.kind, near: slot.placementCenter, among: studio.current.slots.filter { $0.id != slot.id }),
+            size != slot.rect.size
+        {
+            Button("ほかの「\(slot.kind.title)」とサイズをそろえる") { studio.replace(slot, with: slot.kind) }
+        }
         Button("標準サイズに戻す") { studio.replace(slot, with: slot.kind, reset: true) }
         Button("取り除く", role: .destructive) { studio.remove(slot) }
     }
