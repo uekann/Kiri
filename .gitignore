@@ -1,0 +1,18 @@
+.build/
+.swiftpm/
+.DS_Store
+*.app/
+xcuserdata/
+
+# Local settings, credentials and user-imported photos (including KIRI_HOME)
+.env
+.env.*
+*.p12
+*.p8
+*.mobileprovision
+Settings.json
+ClaudeUsage.json
+ClaudeStatus.restore
+Photos/
+Rendered/
+Backups/
