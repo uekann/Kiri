@@ -161,11 +161,12 @@ final class Studio: ObservableObject {
             .debounce(for: .milliseconds(180), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.refreshVisible() }.store(in: &observers)
         let inputs = Publishers.CombineLatest3($library.map { $0.draft }, $previewID, $pane)
-        inputs.map { [weak self] project, id, pane -> Layout in
+        let layouts = inputs.map { [weak self] (project: Project, id: String, pane: Pane) -> Layout in
             guard let self, pane == .display else { return project.current }
             let screen = self.displays.first(where: { $0.id == id }) ?? self.display
             return project.previewLayout(on: screen, screens: self.displays)
-        }.removeDuplicates { lhs, rhs in
+        }
+        layouts.removeDuplicates { lhs, rhs in
             lhs.wallpaper == rhs.wallpaper && lhs.effects == rhs.effects
         }.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.previewSoon() }.store(in: &observers)
         inputs.map { [weak self] project, id, pane -> Set<Kind> in
