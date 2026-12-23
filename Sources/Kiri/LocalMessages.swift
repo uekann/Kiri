@@ -8,7 +8,7 @@ enum NoticeState: Equatable {
     var message: String {
         switch self {
         case .idle: return "Mac の通知を確認しています"
-        case .needsPermission: return "この Kiri にアクセシビリティの許可が必要です"
+        case .needsPermission: return "アクセシビリティを利用できません。「連携」で確認してください"
         case .waiting: return "許可済み・新しい通知を待っています"
         case .limited: return "通知の監視を再試行中です"
         }
@@ -180,13 +180,15 @@ final class LocalMessages: ObservableObject {
     static func pid(_ id: String) -> pid_t? {
         NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.processIdentifier
     }
-    static var trusted: Bool { AXIsProcessTrusted() }
-    static func requestPermission() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
-        NSWorkspace.shared.open(
-            URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    @Published private(set) var authorization: NoticeAuthorization = .checking
+
+    @discardableResult
+    func checkAuthorization() -> Bool {
+        let current = NoticeRegistration.check()
+        if current != authorization { authorization = current }
+        return current == .allowed
     }
+
     private func stop() {
         if let observer {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
@@ -200,7 +202,7 @@ final class LocalMessages: ObservableObject {
     }
     deinit { stop() }
     func listen(_ kinds: Set<Kind>, force: Bool = false) {
-        guard !kinds.isEmpty, Self.trusted else {
+        guard !kinds.isEmpty, checkAuthorization() else {
             if !targets.isEmpty { stop() }
             targets = []
             report(kinds.isEmpty ? .idle : .needsPermission)
@@ -252,7 +254,7 @@ final class LocalMessages: ObservableObject {
     }
     private func sample() {
         pending = nil
-        guard !targets.isEmpty, Self.trusted else { return }
+        guard !targets.isEmpty, checkAuthorization() else { return }
         busy = true
         let stamp = generation
         let kinds = targets
