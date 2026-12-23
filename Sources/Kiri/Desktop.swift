@@ -261,7 +261,10 @@ final class Studio: ObservableObject {
         status = ""
     }
     func add(_ kind: Kind) {
-        let slot = Slot.new(kind, among: current.slots)
+        guard let slot = Slot.new(kind, among: current.slots) else {
+            error = "同じサイズの「\(kind.title)」を置ける空きがありません。「配置を編集」でスペースを空けてください。"
+            return
+        }
         current.slots.append(slot)
         selected = slot.id
         pane = .layout

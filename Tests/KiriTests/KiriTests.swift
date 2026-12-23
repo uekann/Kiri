@@ -54,11 +54,12 @@ final class KiriTests: XCTestCase {
         let data = try JSONEncoder().encode(draft)
         XCTAssertEqual(draft, try JSONDecoder().decode(Project.self, from: data))
     }
-    func testSlotBoundsAndAutoPlacement() {
+    func testSlotBoundsAndAutoPlacement() throws {
         let r = Slot.clamped(CGRect(x: -0.7, y: 1.25, width: 1.7, height: 0.01))
         XCTAssertEqual(r, .init(x: 0, y: 0.955, width: 1, height: 0.045))
         let others = Layout.presets[0].slots
-        let new = Slot.new(.battery, among: others)
+        let new = try XCTUnwrap(Slot.new(.battery, among: others))
+        XCTAssertEqual(new.rect.size, others.first { $0.kind == .battery }?.rect.size)
         XCTAssertFalse(others.contains { $0.rect.intersects(new.rect) })
     }
     func testPerScreenMenuGeometry() {
