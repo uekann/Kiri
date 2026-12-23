@@ -8,8 +8,8 @@
     <key>CFBundleIdentifier</key><string>local.kiri.desktop</string>
     <key>CFBundleIconFile</key><string>Kiri.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>4</string>
-    <key>CFBundleShortVersionString</key><string>1.2.1</string>
+    <key>CFBundleVersion</key><string>5</string>
+    <key>CFBundleShortVersionString</key><string>1.3</string>
     <key>CFBundleDevelopmentRegion</key><string>ja</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
@@ -24,7 +24,7 @@
     <key>SURequireFeedBundleIdentifier</key><true/>
     <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSAppleEventsUsageDescription</key><string>許可したアプリで再生中の曲や受信メールの件名を表示し、音楽を操作します。</string>
+    <key>NSAppleEventsUsageDescription</key><string>許可したアプリで再生中の曲を表示し、音楽を操作します。</string>
     <key>CFBundleDocumentTypes</key><array>
         <dict>
             <key>CFBundleTypeName</key><string>壁紙の画像</string>

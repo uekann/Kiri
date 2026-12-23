@@ -65,6 +65,7 @@ final class Studio: ObservableObject {
     @Published var displays: [Display] = Display.connected()
     @Published var previewID = ""
     @Published var selected: UUID?
+    @Published var replacing: UUID?
     @Published var pane: Pane = .layout
     @Published var status = ""
     @Published var error = ""
@@ -250,6 +251,7 @@ final class Studio: ObservableObject {
         Renderer.queue.asyncAfter(deadline: .now() + 0.11, execute: job)
     }
     func select(_ id: String) {
+        replacing = nil
         selected = nil
         let old = current
         library.draft.selected = id
@@ -257,12 +259,13 @@ final class Studio: ObservableObject {
             current.wallpaper = old.wallpaper
             current.effects = old.effects
             current.theme.ink = old.theme.ink
+            current.theme.textRGB = old.theme.textRGB
         }
         status = ""
     }
     func add(_ kind: Kind) {
-        guard let slot = Slot.new(kind, among: current.slots) else {
-            error = "同じサイズの「\(kind.title)」を置ける空きがありません。「配置を編集」でスペースを空けてください。"
+        guard let slot = Slot.new(kind, among: current.slots, reserved: current.reservations) else {
+            error = "「\(kind.title)」を置ける空きがありません。「配置を編集」でスペースを空けてください。"
             return
         }
         current.slots.append(slot)
@@ -273,14 +276,16 @@ final class Studio: ObservableObject {
     func replace(_ slot: Slot, with kind: Kind, reset: Bool = false) {
         var layout = current
         guard layout.replace(slot.id, with: kind, reset: reset) else {
-            error = "ほかのウィジェットと重ならない空きがありません。「配置を編集」で少しスペースを空けてください。"
+            error = slot.columnID == nil ? "この列に十分な高さがありません。「配置を編集」で上下に空きを作ってください。" : "リストの高さの上限を超えます。上限を増やすか、間隔を狭くしてください。"
             return
         }
         current = layout
+        replacing = nil
         selected = slot.id
     }
     func remove(_ slot: Slot) {
-        current.slots.removeAll { $0.id == slot.id }
+        current.removeSlot(slot.id)
+        replacing = nil
         if selected == slot.id { selected = nil }
     }
     func duplicate(blank: Bool) {
@@ -288,7 +293,7 @@ final class Studio: ObservableObject {
         copy.id = UUID().uuidString
         copy.name = blank ? "新規テンプレート" : current.name + " のコピー"
         copy.margin = current.margin
-        if blank { copy.slots.removeAll() }
+        if blank { copy.slots.removeAll(); copy.columns = nil }
         library.draft.layouts.append(copy)
         select(copy.id)
         editing = true

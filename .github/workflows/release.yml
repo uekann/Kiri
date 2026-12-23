@@ -43,14 +43,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/branches/release" --jq .commit.sha)" = "$GITHUB_SHA"
-          zip="Kiri-$VERSION-macOS-arm64.zip"
+          zip="Kiri-$VERSION.zip"
           (cd .build/releases && shasum -a 256 -c "$zip.sha256")
           notes="$RUNNER_TEMP/notes.md"
-          printf '**[Kiri %s をダウンロード（Apple シリコン用 ZIP）](https://github.com/%s/releases/download/v%s/%s)**\n\n' "$VERSION" "$GITHUB_REPOSITORY" "$VERSION" "$zip" > "$notes"
+          printf '**[Kiri %s をダウンロード（ZIP）](https://github.com/%s/releases/download/v%s/%s)**\n\n' "$VERSION" "$GITHUB_REPOSITORY" "$VERSION" "$zip" > "$notes"
           if [[ -f "ReleaseNotes/$VERSION.md" ]]; then
             cat "ReleaseNotes/$VERSION.md" >> "$notes"
           fi
           cat .github/install.md >> "$notes"
           gh release create "v$VERSION" --target "$GITHUB_SHA" --latest \
-            --title "Kiri $VERSION（Apple シリコン）" --notes-file "$notes" \
+            --title "Kiri ${VERSION}" --notes-file "$notes" \
             ".build/releases/$zip" ".build/releases/$zip.sha256" .build/releases/appcast.xml
+          test "$(gh release view "v$VERSION" --json name --jq .name)" = "Kiri ${VERSION}"

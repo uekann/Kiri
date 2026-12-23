@@ -22,7 +22,7 @@ enum Automation {
         switch kind {
         case .music: return "com.apple.Music"
         case .spotify: return "com.spotify.client"
-        default: return "com.apple.mail"
+        default: return ""
         }
     }
     static func running(_ kind: Kind) -> Bool {
@@ -73,31 +73,5 @@ enum Automation {
         guard fields.count == 3 else { return nil }
         return Track(
             source: kind, title: fields[1].singleLine, artist: fields[2].singleLine, playing: fields[0] == "1")
-    }
-    static func mail() throws -> [Entry] {
-        guard running(.mail) else { throw KiriError("メールアプリを起動してください") }
-        let output = try script(
-            """
-            tell application id "com.apple.mail"
-              set inboxSize to count of messages of inbox
-              if inboxSize is 0 then return ""
-              set n to 6
-              if inboxSize < n then set n to inboxSize
-              set results to ""
-              repeat with msg in (messages 1 thru n of inbox)
-                set senderName to extract name from (sender of msg)
-                set age to (current date) - (date received of msg)
-                set results to results & age & tab & senderName & tab & (subject of msg) & linefeed
-              end repeat
-              return results
-            end tell
-            """)
-        return output.components(separatedBy: "\n").compactMap { line in
-            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
-            guard parts.count == 3, let age = Double(parts[0]) else { return nil }
-            return Entry(
-                title: parts[2].isEmpty ? "（件名なし）" : String(parts[2]), detail: String(parts[1]),
-                date: Date(timeIntervalSinceNow: -age))
-        }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
     }
 }

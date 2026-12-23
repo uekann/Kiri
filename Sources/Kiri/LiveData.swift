@@ -125,7 +125,7 @@ final class LiveData {
             .receive(on: RunLoop.main).sink { [weak self] note in
                 guard let self, let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 else { return }
-                for (kind, job) in [(Kind.spotify, Job.spotify), (.music, .music), (.mail, .mail)]
+                for (kind, job) in [(Kind.spotify, Job.spotify), (.music, .music)]
                 where app.bundleIdentifier == Automation.bundle(kind) {
                     self.snapshot.tracks[kind] = nil
                     if self.snapshot.tracks[.playing]?.source == kind { self.snapshot.tracks[.playing] = nil }
@@ -197,7 +197,7 @@ final class LiveData {
                     if refresh { snapshot.weather = nil }
                 case .calendar:
                     refresh = new.googleCalendars != options.googleCalendars || snapshot.entries[.agenda] == nil
-                case .mail: refresh = new.mail != options.mail || snapshot.entries[.mail] == nil
+                case .mail: refresh = new.gmailID != options.gmailID || snapshot.entries[.mail] == nil
                 case .slack: refresh = new.slack != options.slack || new.mode(.slack) != options.mode(.slack)
                 case .discord:
                     refresh = new.discord != options.discord || new.mode(.discord) != options.mode(.discord)
@@ -258,7 +258,7 @@ final class LiveData {
         case .music, .spotify: return options.playerAccess
         case .weather: return options.forecast
         case .calendar: return options.googleCalendars?.contains(where: { $0.enabled }) == true
-        case .mail: return options.mail
+        case .mail: return options.gmailID != nil
         case .slack, .discord:
             let kind: Kind = job == .slack ? .slack : .discord
             switch options.mode(kind) {
@@ -310,7 +310,8 @@ final class LiveData {
                     changed.send(job.kinds)
                 case .codex: loadCodex()
                 case .calendar: loadAgenda()
-                case .mail, .music, .spotify: loadAutomation(job)
+                case .music, .spotify: loadAutomation(job)
+                case .mail: loadWeb(job)
                 case .claudeSessions, .claudeLimits, .gravitySessions, .gravityLimits: loadAgent(job)
                 case .weather: loadWeb(job)
                 case .slack, .discord:
@@ -408,25 +409,17 @@ final class LiveData {
         }
     }
     private func loadAutomation(_ job: Job) {
-        let kind: Kind = job == .mail ? .mail : (job == .music ? .music : .spotify)
+        let kind: Kind = job == .music ? .music : .spotify
         let stamp = version
         let begin = Date()
         Automation.queue.async { [weak self] in
-            let result = Result { () -> ([Entry], Track?) in
-                if kind == .mail { return (try Automation.mail(), nil) }
-                return ([], try Automation.nowPlaying(kind))
-            }
+            let result = Result { try Automation.nowPlaying(kind) }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.version == stamp, (self.snapshot.tracks[kind]?.updated ?? .distantPast) < begin
                 else { return }
                 self.snapshot.messages[kind] = nil
                 do {
-                    let (entries, track) = try result.get()
-                    if kind == .mail {
-                        self.snapshot.entries[kind] = entries
-                    } else {
-                        self.snapshot.tracks[kind] = track
-                    }
+                    self.snapshot.tracks[kind] = try result.get()
                 } catch {
                     self.snapshot.entries[kind] = []
                     self.snapshot.messages[kind] = error.localizedDescription
@@ -437,7 +430,7 @@ final class LiveData {
     }
     private func loadWeb(_ job: Job) {
         guard tasks[job] == nil else { return }
-        let kind: Kind = job == .weather ? .weather : (job == .slack ? .slack : .discord)
+        guard let kind = job.kinds.first else { return }
         let settings = options
         tasks[job] = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -446,6 +439,12 @@ final class LiveData {
                     let result = try await API.shared.weather(settings)
                     guard !Task.isCancelled else { return }
                     self.snapshot.weather = result
+                } else if kind == .mail, let id = settings.gmailID {
+                    let account = try await Task.detached(priority: .utility) { try GmailAccount.read(id: id) }.value
+                    try Task.checkCancellation()
+                    let messages = try await GmailInbox.recent(account)
+                    try Task.checkCancellation()
+                    self.snapshot.entries[kind] = messages
                 } else {
                     let result = try await API.shared.messages(
                         kind, channel: kind == .slack ? settings.slack : settings.discord)

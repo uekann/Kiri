@@ -261,7 +261,7 @@ struct Miniature: View {
     var body: some View {
         GeometryReader { proxy in
             let area = CGRect(origin: .zero, size: proxy.size)
-            let fg = (pinned ?? layout).theme.ink ? Color.shell : .white
+            let fg = Color(nsColor: NSColor(rgb: (pinned ?? layout).theme.foreground))
             ZStack(alignment: .topLeading) {
                 PhotoTile(key: (pinned ?? layout).wallpaper).blur(
                     radius: min(3, (pinned ?? layout).effects.blur * 0.12))
@@ -316,6 +316,16 @@ struct CanvasView: View {
                 }
                 Color.clear.contentShape(Rectangle()).onTapGesture { studio.selected = nil }
                 if studio.previewWidgets {
+                    if studio.editing && studio.pane == .layout {
+                        ForEach(layout.columns ?? []) { column in
+                            let b = column.bounds
+                            RoundedRectangle(cornerRadius: 6).stroke(
+                                Color.sea.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+                            .frame(width: area.width * b.width, height: area.height * b.height)
+                            .position(x: area.minX + area.width * b.midX, y: area.minY + area.height * b.midY)
+                            .allowsHitTesting(false)
+                        }
+                    }
                     ForEach(layout.slots) { slot in
                         if studio.pane == .display {
                             let frame = slot.frame(in: area)
@@ -352,9 +362,9 @@ struct EditableTile: View {
         )
         .allowsHitTesting(false).frame(width: frame.width, height: frame.height)
         .contentShape(Rectangle())
-        .background(chosen ? Color.sea.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        .background(chosen ? Color.sea.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: studio.current.theme.hasRoundCorners ? 6 : 0))
         .overlay(
-            RoundedRectangle(cornerRadius: 6).stroke(
+            RoundedRectangle(cornerRadius: studio.current.theme.hasRoundCorners ? 6 : 0).stroke(
                 chosen || hover ? Color.sea : .white.opacity(studio.editing ? 0.32 : 0),
                 style: StrokeStyle(lineWidth: chosen ? 1.5 : 1, dash: studio.editing && !chosen ? [4, 3] : []))
         )
@@ -365,7 +375,7 @@ struct EditableTile: View {
         }
         .gesture(drag(resize: false), including: studio.editing ? .all : .none)
         .overlay(alignment: .bottomTrailing) {
-            if chosen && studio.editing {
+            if chosen && studio.editing && slot.columnID == nil {
                 Circle().fill(Color.sea).frame(width: 10, height: 10)
                     .overlay(Circle().stroke(Color.shell, lineWidth: 1)).padding(4)
                     .contentShape(Rectangle()).offset(x: 7, y: 7).gesture(drag(resize: true))
@@ -380,7 +390,7 @@ struct EditableTile: View {
         DragGesture(minimumDistance: 1, coordinateSpace: .named("screen")).onChanged { value in
             guard studio.editing, let i = studio.current.slots.firstIndex(where: { $0.id == slot.id }) else { return }
             if start == nil {
-                start = slot.rect
+                start = studio.current.column(slot.columnID)?.bounds ?? slot.rect
                 studio.selected = slot.id
             }
             guard var rect = start else { return }
@@ -395,7 +405,14 @@ struct EditableTile: View {
                 if abs(rect.midX - 0.5) < 0.006 { rect.origin.x = (1 - rect.width) / 2 }
                 if abs(rect.midY - 0.5) < 0.006 { rect.origin.y = (1 - rect.height) / 2 }
             }
-            studio.current.slots[i].placeManually(rect)
+            var layout = studio.current
+            if var list = layout.column(slot.columnID) {
+                list.origin = rect.origin
+                if layout.configure(list) { studio.current = layout }
+            } else if !layout.reservations.contains(where: { $0.intersects(Slot.clamped(rect)) }) {
+                layout.slots[i].placeManually(rect)
+                studio.current = layout
+            }
         }.onEnded { _ in start = nil }
     }
 }
