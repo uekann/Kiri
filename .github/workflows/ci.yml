@@ -1,0 +1,32 @@
+name: Pull request checks
+on:
+  pull_request:
+    branches: [main, release]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  check:
+    name: Kiri CI
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the release source and version
+        if: github.base_ref == 'release'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          test "$SOURCE_REPO" = "$GITHUB_REPOSITORY"
+          test "$GITHUB_HEAD_REF" = main
+          Scripts/check-release.sh "$BASE_SHA"
+      - name: Test layouts and services
+        run: Scripts/test.sh
+      - name: Build and validate the Apple silicon ZIP
+        run: Scripts/release.sh

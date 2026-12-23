@@ -48,8 +48,8 @@ final class KiriTests: XCTestCase {
         XCTAssertTrue(Kind.sessions.privateData)
         XCTAssertFalse(Kind.cpu.privateData)
         let original = draft.current.slots[0]
-        draft.current.slots[0].kind = .slack
-        XCTAssertEqual(draft.current.slots[0].rect, original.rect)
+        XCTAssertTrue(draft.current.replace(original.id, with: .slack))
+        XCTAssertNotEqual(draft.current.slots[0].rect.size, original.rect.size)
         XCTAssertEqual(draft.current.slots[0].id, original.id)
         let data = try JSONEncoder().encode(draft)
         XCTAssertEqual(draft, try JSONDecoder().decode(Project.self, from: data))

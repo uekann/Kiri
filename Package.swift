@@ -5,7 +5,15 @@ let package = Package(
     name: "Kiri",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "Kiri"),
+        .binaryTarget(
+            name: "Sparkle",
+            url: "https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-for-Swift-Package-Manager.zip",
+            checksum: "a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628"
+        ),
+        .executableTarget(
+            name: "Kiri", dependencies: ["Sparkle"],
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
+        ),
         .testTarget(name: "KiriTests", dependencies: ["Kiri"])
     ]
 )

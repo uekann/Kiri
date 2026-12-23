@@ -266,6 +266,15 @@ final class Studio: ObservableObject {
         pane = .layout
         editing = true
     }
+    func replace(_ slot: Slot, with kind: Kind, reset: Bool = false) {
+        var layout = current
+        guard layout.replace(slot.id, with: kind, reset: reset) else {
+            error = "ほかのウィジェットと重ならない空きがありません。「配置を編集」で少しスペースを空けてください。"
+            return
+        }
+        current = layout
+        selected = slot.id
+    }
     func remove(_ slot: Slot) {
         current.slots.removeAll { $0.id == slot.id }
         if selected == slot.id { selected = nil }

@@ -8,11 +8,21 @@
     <key>CFBundleIdentifier</key><string>local.kiri.desktop</string>
     <key>CFBundleIconFile</key><string>Kiri.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>2</string>
-    <key>CFBundleShortVersionString</key><string>1.1</string>
+    <key>CFBundleVersion</key><string>3</string>
+    <key>CFBundleShortVersionString</key><string>1.2</string>
     <key>CFBundleDevelopmentRegion</key><string>ja</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
+    <key>SUFeedURL</key><string>https://github.com/uekann/Kiri/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>9QgA2U3hLcAPYzkUdfw42Zc2y8MF8JQyHWUxSqZ5M1w=</string>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUScheduledCheckInterval</key><integer>86400</integer>
+    <key>SUAllowsAutomaticUpdates</key><false/>
+    <key>SUAllowsPackageUpdates</key><false/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SURequireFeedBundleIdentifier</key><true/>
+    <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppleEventsUsageDescription</key><string>許可したアプリで再生中の曲や受信メールの件名を表示し、音楽を操作します。</string>
     <key>CFBundleDocumentTypes</key><array>
