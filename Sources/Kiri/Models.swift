@@ -29,7 +29,7 @@ enum Kind: String, CaseIterable, Codable, Identifiable {
         case .claudeLimits: return ("Claude 残量", "gauge.with.dots.needle.50percent")
         case .gravitySessions: return ("Antigravity セッション", "sparkles")
         case .gravityLimits: return ("Antigravity 残量", "chart.bar.fill")
-        case .mail: return ("最近のメール", "envelope")
+        case .mail: return ("Gmail", "envelope")
         case .slack: return ("Slack", "number")
         case .discord: return ("Discord", "bubble.left.and.bubble.right")
         }
@@ -45,6 +45,9 @@ struct Slot: Identifiable, Codable, Equatable {
     var rect: CGRect
     var anchor: CGPoint?
     var rememberedSizes: [String: CGSize]?
+    var columnID: UUID?
+    var heightTier: Int?
+    var designFrame: CGRect?
     init(_ kind: Kind, _ x: Double, _ y: Double, _ w: Double, _ h: Double) {
         self.kind = kind
         rect = CGRect(x: x, y: y, width: w, height: h)
@@ -60,33 +63,7 @@ struct Slot: Identifiable, Codable, Equatable {
         return CGRect(
             x: max(0, min(1 - width, r.minX)), y: max(0, min(1 - height, r.minY)), width: width, height: height)
     }
-    static func new(_ kind: Kind, among others: [Slot]) -> Slot? {
-        let center = CGPoint(x: 0.5, y: 0.5)
-        if let matching = matchingSize(for: kind, near: center, among: others) {
-            guard let rect = fitted(size: matching, at: center, avoiding: others.map(\.rect), allowShrink: false)
-            else { return nil }
-            return Slot(kind, rect.minX, rect.minY, rect.width, rect.height)
-        }
-        let dims = kind.sizing.preferred
-        let size = (dims.width, dims.height)
-        var best = Slot(kind, 0.03, 0.03, size.0, size.1)
-        var score = Double.infinity
-        for y in stride(from: 0.03, through: 0.98 - size.1, by: 0.025) {
-            for x in stride(from: 0.03, through: 0.98 - size.0, by: 0.025) {
-                let candidate = CGRect(x: x, y: y, width: size.0, height: size.1)
-                let cost =
-                    others.reduce(0.0) { sum, slot in
-                        let i = slot.rect.insetBy(dx: -0.008, dy: -0.01).intersection(candidate)
-                        return sum + (i.isNull ? 0 : i.width * i.height * 10000)
-                    } + hypot(candidate.midX - 0.5, candidate.midY - 0.5)
-                if cost < score {
-                    best.rect = candidate
-                    score = cost
-                }
-            }
-        }
-        return best
-    }
+
 }
 
 struct Effects: Codable, Equatable {
@@ -103,6 +80,24 @@ struct Theme: Codable, Equatable {
     var panels: Double = 0
     var thinClock = false
     var japanese = false
+    // Preserve the original dark navy for existing layouts. Explicit palettes support the full sRGB range.
+    var textRGB: Int?
+    var panelRGB: Int?
+    var borderRGB: Int?
+    var borderOpacity: Double?
+    var borderWidth: Double?
+    var rounded: Bool?
+    var foreground: Int {
+        get { textRGB ?? (ink ? 0x191B31 : 0xFFFFFF) }
+        set { textRGB = newValue }
+    }
+    var darkText: Bool {
+        let v = foreground
+        return 299 * ((v >> 16) & 255) + 587 * ((v >> 8) & 255) + 114 * (v & 255) < 128000
+    }
+    var background: Int { panelRGB ?? (darkText ? 0xFFFFFF : 0x000000) }
+    var outline: Int { borderRGB ?? foreground }
+    var hasRoundCorners: Bool { rounded ?? true }
 }
 
 struct Layout: Identifiable, Codable, Equatable {
@@ -114,6 +109,7 @@ struct Layout: Identifiable, Codable, Equatable {
     var slots: [Slot]
     // Optional fields preserve previously saved slot IDs, coordinates and custom photos.
     var edgeInset: Double?
+    var columns: [WidgetColumn]?
     var margin: Double {
         get { min(0.20, max(0, edgeInset ?? (builtin ? 0.07 : 0))) }
         set { edgeInset = min(0.20, max(0, newValue)) }
@@ -280,7 +276,7 @@ struct Preferences: Codable, Equatable {
     mutating func setMode(_ mode: ChannelMode, for kind: Kind) {
         if kind == .slack { slackMode = mode } else { discordMode = mode }
     }
-    var mail = false
+    var gmailID: UUID?
     var playerAccess = false
     var useSystemMedia: Bool? = true
     var slack = ""

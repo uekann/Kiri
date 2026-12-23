@@ -37,49 +37,33 @@ final class WidgetSizingTests: XCTestCase {
         XCTAssertEqual(layout.slots[index].rect.size, original.rect.size)
     }
 
-    func testNearestCopyWinsOverGroupAndRememberedSize() throws {
+    func testColumnWidthWinsOverPeersAndOldSizes() throws {
         var layout = Layout.presets[0]
-        let far = Slot(.cpu, 0.05, 0.1, 0.21, 0.07)
-        let near = Slot(.cpu, 0.6, 0.1, 0.18, 0.06)
-        let disk = Slot(.disk, 0.6, 0.28, 0.18, 0.09)
-        layout.slots = [far, near, disk]
-        XCTAssertTrue(layout.replace(disk.id, with: .cpu))
-        XCTAssertEqual(layout.slots[2].rect.size, near.rect.size)
-        XCTAssertEqual(Array(layout.slots.prefix(2)), [far, near])
+        let peer = Slot(.gravityLimits, 0.05, 0.1, 0.28, 0.27)
+        let disk = Slot(.disk, 0.60, 0.28, 0.18, 0.09)
+        layout.slots = [peer, disk]
+        layout.slots[1].rememberedSizes = ["detailedQuota": CGSize(width: 0.4, height: 0.3)]
+        XCTAssertTrue(layout.replace(disk.id, with: .gravityLimits))
+        XCTAssertEqual(layout.slots[1].rect.minX, disk.rect.minX)
+        XCTAssertEqual(layout.slots[1].rect.width, disk.rect.width)
+        XCTAssertGreaterThan(layout.slots[1].rect.height, disk.rect.height)
+        XCTAssertEqual(layout.slots[0], peer)
+    }
+
+    func testGardenDiskToAntigravityStaysInRightColumnWithoutExistingCopy() throws {
+        var layout = Layout.presets[0]
+        let i = try XCTUnwrap(layout.slots.firstIndex { $0.kind == .disk })
+        let disk = layout.slots[i]
+        let quota = try XCTUnwrap(layout.slots.first { $0.kind == .limits })
+        XCTAssertTrue(layout.replace(disk.id, with: .gravityLimits))
+        let r = layout.slots[i].rect
+        XCTAssertEqual(r.minX, disk.rect.minX)
+        XCTAssertEqual(r.maxX, disk.rect.maxX)
+        XCTAssertGreaterThan(r.height, disk.rect.height)
+        XCTAssertGreaterThan(r.minY, quota.rect.maxY)
         XCTAssertTrue(layout.replace(disk.id, with: .disk))
-        XCTAssertEqual(layout.slots[2].rect.size, disk.rect.size)
-        layout.slots[1].placeManually(CGRect(x: 0.6, y: 0.1, width: 0.2, height: 0.08))
-        XCTAssertTrue(layout.replace(disk.id, with: .cpu))
-        XCTAssertEqual(layout.slots[2].rect.size, layout.slots[1].rect.size)
-    }
-
-    func testMatchingSizeUsesTightGapsButNeverShrinksOrOverlaps() {
-        var layout = Layout.presets[0]
-        let quota = Slot(.limits, 0, 0, 0.33, 1)
-        let source = Slot(.disk, 0.35, 0.3, 0.12, 0.09)
-        layout.slots = [quota, source, Slot(.mail, 0.661, 0, 0.339, 1)]
-        XCTAssertTrue(layout.replace(source.id, with: .limits))
-        XCTAssertEqual(layout.slots[1].rect.size, quota.rect.size)
-        XCTAssertFalse(layout.slots[1].rect.intersects(quota.rect))
-        XCTAssertFalse(layout.slots[1].rect.intersects(layout.slots[2].rect))
-
-        layout.slots = [quota, source, Slot(.mail, 0.65, 0, 0.35, 1)]
-        let before = layout
-        XCTAssertFalse(layout.replace(source.id, with: .limits))
-        XCTAssertEqual(layout, before)
-        XCTAssertNil(Slot.new(.limits, among: layout.slots))
-    }
-
-    // Any fitting rectangle can slide left and up until it reaches the boundary or another widget.
-    private func hasRoom(for size: CGSize, among neighbors: [Slot]) -> Bool {
-        let rects = neighbors.map(\.rect)
-        for x in [0] + rects.map(\.maxX) where x + size.width <= 1 {
-            for y in [0] + rects.map(\.maxY) where y + size.height <= 1 {
-                let box = CGRect(origin: CGPoint(x: x, y: y), size: size)
-                if !rects.contains(where: { box.intersects($0) }) { return true }
-            }
-        }
-        return false
+        XCTAssertEqual(layout.slots[i].rect.midY, disk.rect.midY, accuracy: 0.00001)
+        XCTAssertEqual(layout.slots[i].rect.size, disk.rect.size)
     }
 
     func testEveryPresetReplacementPreservesIdentityBoundsAndNeighbors() {
@@ -89,13 +73,6 @@ final class WidgetSizingTests: XCTestCase {
                     var copy = layout
                     let note = "\(layout.id) \(slot.kind) -> \(kind)"
                     let unchanged = layout.slots.filter { $0.id != slot.id }
-                    if let existing = unchanged.first(where: { $0.kind == kind }),
-                        !hasRoom(for: existing.rect.size, among: unchanged)
-                    {
-                        XCTAssertFalse(copy.replace(slot.id, with: kind), note)
-                        XCTAssertEqual(copy, layout, note)
-                        continue
-                    }
                     XCTAssertTrue(copy.replace(slot.id, with: kind), note)
                     XCTAssertEqual(copy.slots.filter { $0.id != slot.id }, unchanged, note)
                     guard let changed = copy.slots.first(where: { $0.id == slot.id }) else {
@@ -105,16 +82,15 @@ final class WidgetSizingTests: XCTestCase {
                     XCTAssertEqual(changed.kind, kind, note)
                     XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(changed.rect), note)
                     XCTAssertFalse(unchanged.contains(where: { $0.rect.intersects(changed.rect) }), note)
-                    if let existing = unchanged.first(where: { $0.kind == kind }) {
-                        XCTAssertEqual(changed.rect.size, existing.rect.size, note)
-                    } else if kind.sizing == slot.kind.sizing {
-                        XCTAssertEqual(changed.rect, slot.rect, note)
-                    } else {
-                        let preferred = kind.sizing.preferred
-                        XCTAssertGreaterThanOrEqual(changed.rect.width, preferred.width * 0.699, note)
-                        XCTAssertEqual(
-                            changed.rect.width / changed.rect.height, preferred.width / preferred.height,
-                            accuracy: 0.001, note)
+                    XCTAssertEqual(changed.rect.minX, slot.rect.minX, note)
+                    XCTAssertEqual(changed.rect.maxX, slot.rect.maxX, note)
+                    for neighbor in unchanged
+                    where neighbor.rect.maxX > slot.rect.minX && neighbor.rect.minX < slot.rect.maxX {
+                        if neighbor.rect.maxY <= slot.rect.minY {
+                            XCTAssertLessThanOrEqual(neighbor.rect.maxY, changed.rect.minY, note)
+                        } else {
+                            XCTAssertGreaterThanOrEqual(neighbor.rect.minY, changed.rect.maxY, note)
+                        }
                     }
                     XCTAssertTrue(copy.replace(slot.id, with: slot.kind), note)
                     let restored = copy.slots.first(where: { $0.id == slot.id })!.rect
@@ -132,20 +108,23 @@ final class WidgetSizingTests: XCTestCase {
         layout.replace(slot.id, with: .agenda)
         XCTAssertEqual(layout.slots[0].rect.midY, slot.rect.midY, accuracy: 0.0001)
         XCTAssertEqual(layout.slots[0].rect.midX, slot.rect.midX, accuracy: 0.0001)
-        XCTAssertEqual(layout.slots[0].rect.size, Kind.agenda.sizing.preferred)
+        XCTAssertEqual(layout.slots[0].rect.width, slot.rect.width)
+        XCTAssertEqual(layout.slots[0].rect.height, Kind.agenda.sizing.preferred.height)
         let adjusted = CGRect(x: 0.32, y: 0.25, width: 0.36, height: 0.37)
         layout.slots[0].placeManually(adjusted)
         layout.replace(slot.id, with: .slack)
         XCTAssertEqual(layout.slots[0].rect, adjusted)
         layout.replace(slot.id, with: .cpu)
-        XCTAssertEqual(layout.slots[0].rect.size, slot.rect.size)
+        XCTAssertEqual(layout.slots[0].rect.width, adjusted.width)
+        XCTAssertEqual(layout.slots[0].rect.height, Kind.cpu.sizing.preferred.height)
         let bytes = try JSONEncoder().encode(layout)
         var restored = try JSONDecoder().decode(Layout.self, from: bytes)
         restored.replace(slot.id, with: .discord)
         XCTAssertEqual(restored.slots[0].rect.size, adjusted.size)
         XCTAssertEqual(restored.slots[0].rect.midX, adjusted.midX, accuracy: 0.0001)
         restored.replace(slot.id, with: .discord, reset: true)
-        XCTAssertEqual(restored.slots[0].rect.size, Kind.discord.sizing.preferred)
+        XCTAssertEqual(restored.slots[0].rect.width, adjusted.width)
+        XCTAssertEqual(restored.slots[0].rect.height, Kind.discord.sizing.preferred.height)
     }
     func testNoSpaceLeavesOriginalIntact() {
         var layout = Layout.presets[0]
@@ -154,5 +133,58 @@ final class WidgetSizingTests: XCTestCase {
         let original = layout
         XCTAssertFalse(layout.replace(slot.id, with: .month))
         XCTAssertEqual(layout, original)
+    }
+}
+
+extension WidgetSizingTests {
+    func testNineGridSizesAndUnobstructedResize() throws {
+        var layout = Layout.presets[0]
+        let slot = Slot(.mail, 0.4, 0.45, 0.2, 0.1)
+        layout.slots = [slot]
+        var sizes = Set<String>()
+        for width in 1...3 {
+            for height in 1...3 {
+                XCTAssertTrue(layout.resize(slot.id, width: width, height: height))
+                sizes.insert(String(describing: layout.slots[0].rect.size))
+            }
+        }
+        XCTAssertEqual(sizes.count, 9)
+        layout.slots = [slot, Slot(.cpu, 0.61, 0.45, 0.1, 0.1)]
+        let before = layout
+        XCTAssertFalse(layout.resize(slot.id, width: 3, height: 1))
+        XCTAssertEqual(layout, before)
+    }
+
+    func testColumnReflowCapacityPersistenceAndRemoval() throws {
+        var layout = Layout.presets[0]
+        layout.slots = []
+        let top = try XCTUnwrap(layout.createColumn(startingWith: .disk))
+        var list = try XCTUnwrap(layout.columns?.first)
+        list.gap = 1
+        XCTAssertTrue(layout.configure(list))
+        let middle = try XCTUnwrap(layout.append(.limits, to: list.id))
+        let bottom = try XCTUnwrap(layout.append(.gravityLimits, to: list.id))
+        XCTAssertTrue(layout.replace(top, with: .gravityLimits))
+        XCTAssertEqual(layout.slots[1].rect.minY - layout.slots[0].rect.maxY, WidgetGrid.unit, accuracy: 0.00001)
+        XCTAssertEqual(layout.slots[2].rect.maxY, list.bounds.maxY, accuracy: 0.00001)
+        XCTAssertTrue(layout.slots.allSatisfy { $0.rect.width == WidgetGrid.width(2) })
+        let full = layout
+        XCTAssertNil(layout.append(.memory, to: list.id))
+        XCTAssertFalse(layout.replace(middle, with: .month))
+        XCTAssertEqual(layout, full)
+        let data = try JSONEncoder().encode(layout)
+        layout = try JSONDecoder().decode(Layout.self, from: data)
+        XCTAssertEqual(layout, full)
+        layout.removeSlot(middle)
+        XCTAssertEqual(layout.slots[1].id, bottom)
+        XCTAssertEqual(layout.slots[1].rect.minY - layout.slots[0].rect.maxY, WidgetGrid.unit, accuracy: 0.00001)
+        list.widthTier = 3
+        list.origin = CGPoint(x: 0, y: 0.04)
+        XCTAssertTrue(layout.configure(list))
+        XCTAssertTrue(layout.slots.allSatisfy { $0.rect.width == WidgetGrid.width(3) && $0.rect.minX == 0 })
+        let frames = layout.slots.map(\.rect)
+        layout.ungroup(list.id)
+        XCTAssertEqual(layout.slots.map(\.rect), frames)
+        XCTAssertTrue(layout.slots.allSatisfy { $0.columnID == nil })
     }
 }

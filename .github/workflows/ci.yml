@@ -28,5 +28,5 @@ jobs:
           Scripts/check-release.sh "$BASE_SHA"
       - name: Test layouts and services
         run: Scripts/test.sh
-      - name: Build and validate the Apple silicon ZIP
+      - name: Build and validate the release ZIP
         run: Scripts/release.sh

@@ -71,7 +71,7 @@ final class WidgetView: NSView {
 }
 struct Painter {
     let w: Double, h: Double, theme: Theme, s: Snapshot
-    var fg: NSColor { theme.ink ? NSColor(rgb: 0x191B31) : .white }
+    var fg: NSColor { NSColor(rgb: theme.foreground) }
     var accent: NSColor { NSColor(rgb: theme.accent) }
     var muted: NSColor { fg.withAlphaComponent(0.74) }
     var unit: Double { min(w, h) }
@@ -133,13 +133,24 @@ struct Painter {
     func paint(_ kind: Kind, redact: Bool = false, controls: Bool = false) {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
-        if theme.panels > 0 && kind != .clock {
-            let bg = theme.ink ? NSColor.white : NSColor.black
-            fill(
-                CGRect(x: 0, y: 0, width: w, height: h), bg.withAlphaComponent(theme.panels),
-                radius: min(w * 0.067, h * 0.17))
+        let legacyPlayer = theme.borderOpacity == nil && theme.panels == 0
+            && [.playing, .music, .spotify].contains(kind)
+        let radius = theme.hasRoundCorners ? (legacyPlayer ? unit * 0.07 : min(w * 0.067, h * 0.17)) : 0
+        if theme.panels > 0 && (kind != .clock || theme.panelRGB != nil) {
+            fill(CGRect(x: 0, y: 0, width: w, height: h),
+                 NSColor(rgb: theme.background).withAlphaComponent(theme.panels), radius: radius)
         }
-        if !theme.ink {
+        let opacity = theme.borderOpacity ?? (legacyPlayer ? 0.52 : 0)
+        if opacity > 0 {
+            let thickness = max(0.5, w * 0.0035 * (theme.borderWidth ?? 1))
+            let bounds = CGRect(x: 0, y: 0, width: w, height: h).insetBy(dx: thickness / 2, dy: thickness / 2)
+            let r = max(0, radius - thickness / 2)
+            let outline = NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r)
+            NSColor(rgb: theme.outline).withAlphaComponent(opacity).setStroke()
+            outline.lineWidth = thickness
+            outline.stroke()
+        }
+        if !theme.darkText {
             let shadow = NSShadow()
             shadow.shadowColor = NSColor.black.withAlphaComponent(0.42)
             shadow.shadowOffset = NSSize(width: 0, height: -min(1.5, unit * 0.009))
@@ -207,7 +218,7 @@ struct Painter {
                         x: left + x / 2 - size * 0.438, y: top - size * 0.438, width: size * 0.876,
                         height: size * 0.876), fg, radius: size)
             }
-            let tint: NSColor = today == d ? (theme.ink ? .white : .black) : fg
+            let tint: NSColor = today == d ? (theme.darkText ? .white : .black) : fg
             text(String(d), left, top, x, size * 0.439, d == today ? .bold : .medium, tint)
         }
     }
@@ -243,14 +254,6 @@ struct Painter {
             track?.artist ?? s.messages[kind] ?? (kind == .playing ? "Spotify  /  Apple Music" : kind.title)
         let tint = source == .spotify ? NSColor(rgb: 0x5BDF92) : accent
         let isWide = w / h > 2.05
-        if theme.panels == 0 {
-            let r = min(w, h) * 0.07
-            let outline = NSBezierPath(
-                roundedRect: CGRect(x: 1, y: 1, width: w - 2, height: h - 2), xRadius: r, yRadius: r)
-            fg.withAlphaComponent(0.52).setStroke()
-            outline.lineWidth = max(0.55, w * 0.004)
-            outline.stroke()
-        }
         let center = isWide ? CGPoint(x: h * 0.52, y: h * 0.50) : CGPoint(x: w * 0.50, y: h * 0.333)
         let size = isWide ? h * 0.63 : min(h * 0.30, w * 0.39)
         let record = CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size)

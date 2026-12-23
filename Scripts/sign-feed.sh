@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 secret="${SPARKLE_PRIVATE_KEY:?The release environment must supply SPARKLE_PRIVATE_KEY}"
 unset SPARKLE_PRIVATE_KEY
 version="$(plutil -extract CFBundleShortVersionString raw Scripts/Info.plist)"
-name="Kiri-$version-macOS-arm64.zip"
+name="Kiri-$version.zip"
 work="$(mktemp -d "$PWD/.build/sign.XXXXXXXX")"
 mkdir "$work/feed"
 cp ".build/releases/$name" "$work/feed/"

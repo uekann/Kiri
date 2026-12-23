@@ -64,20 +64,22 @@ struct Inspector: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     switch studio.pane {
-                    case .layout: LayoutPane(studio: studio)
+                    case .layout:
+                        if let id = studio.replacing, let slot = studio.current.slots.first(where: { $0.id == id }) {
+                            ReplacementPicker(studio: studio, slot: slot)
+                        } else { LayoutPane(studio: studio) }
                     case .wallpaper: WallpaperPane(studio: studio)
                     case .display: DisplayPane(studio: studio)
                     case .sources: SourcePane(studio: studio)
                     }
                 }.padding(.horizontal, 19).padding(.top, 17).padding(.bottom, 25)
-            }.id(studio.pane)
+            }.id(studio.pane.rawValue + (studio.replacing?.uuidString ?? ""))
         }.font(.system(size: 12.5)).toggleStyle(.switch).controlSize(.small)
     }
 }
 struct LayoutPane: View {
     @ObservedObject var studio: Studio
     @State private var resetting = false
-    let colors = [0xFFD052, 0x80EADB, 0xFF9B79, 0xFFB2D5, 0xB9B7FF, 0x72BDFF, 0x5040A8, 0xFFFFFF]
     var body: some View {
         HStack {
             if studio.editing || !studio.current.builtin {
@@ -110,6 +112,12 @@ struct LayoutPane: View {
                 Text("ウィジェット").foregroundStyle(Color.quiet)
                 Spacer()
                 Menu {
+                    Menu("縦リストを作成") {
+                        ForEach(Kind.allCases) { item in
+                            Button(item.title) { studio.createColumn(item) }
+                        }
+                    }
+                    Divider()
                     ForEach(Kind.allCases) { item in
                         Button {
                             studio.add(item)
@@ -135,13 +143,14 @@ struct LayoutPane: View {
                                 Spacer(minLength: 0)
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain)
-                        Menu {
-                            WidgetReplacementMenu(studio: studio, slot: slot)
+                        Button {
+                            studio.selected = slot.id
+                            studio.replacing = slot.id
                         } label: {
                             Image(systemName: "arrow.left.arrow.right").frame(width: 20, height: 20).foregroundStyle(
                                 Color.quiet)
                         }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("種類に合ったサイズに調整して入れ替えます")
+                        .buttonStyle(.plain).help("列幅を保って入れ替えます").accessibilityLabel(slot.kind.title + "を入れ替え")
                         if studio.editing {
                             Button {
                                 studio.remove(slot)
@@ -153,36 +162,15 @@ struct LayoutPane: View {
                         studio.selected == slot.id ? Color.sea.opacity(0.12) : Color.white.opacity(0.041))
                 }
             }.clipShape(RoundedRectangle(cornerRadius: 10))
-            if !studio.editing { Note("右端の矢印から入れ替えられます。同じ種類がある場合は、近くにあるものと幅と高さをそろえます。") }
-        }
-        Divider()
-        Heading("スタイル")
-        HStack {
-            Text("文字色")
-            Spacer()
-            Picker("", selection: $studio.current.theme.ink) {
-                Text("白").tag(false)
-                Text("黒").tag(true)
-            }.pickerStyle(.segmented).labelsHidden().frame(width: 128)
-        }
-        HStack {
-            Text("強調色")
-            Spacer()
-            HStack(spacing: 7) {
-                ForEach(colors, id: \.self) { color in
-                    Button {
-                        studio.current.theme.accent = color
-                    } label: {
-                        Circle().fill(Color(nsColor: NSColor(rgb: color))).frame(width: 15, height: 15)
-                            .overlay(
-                                Circle().inset(by: -2).stroke(studio.current.theme.accent == color ? .white : .clear))
-                    }.buttonStyle(.plain)
-                }
+            if let slot = studio.current.slots.first(where: { $0.id == studio.selected }),
+               studio.editing || slot.columnID != nil {
+                SizeControls(studio: studio, slot: slot)
+            } else {
+                Note("右端の矢印で列幅を保って入れ替えます。「追加」から縦リストを作成できます。")
             }
         }
-        FieldSlider(label: "背景パネルの濃さ", value: $studio.current.theme.panels, range: 0...0.85)
-        Toggle("細字の時計", isOn: $studio.current.theme.thinClock)
-        Toggle("日付と曜日を日本語で表示", isOn: $studio.current.theme.japanese)
+        Divider()
+        ThemeControls(theme: $studio.current.theme)
     }
 }
 
@@ -343,7 +331,9 @@ struct SourcePane: View {
         Group {
             GoogleCalendarForm(studio: studio)
             Divider()
-            Heading("ミュージック・メール")
+            GmailForm(studio: studio)
+            Divider()
+            Heading("ミュージック")
             if Playback.executable != nil {
                 Toggle(
                     "システムの再生情報を表示",
@@ -354,8 +344,6 @@ struct SourcePane: View {
             }
             Toggle("プレーヤーとの連携と操作", isOn: $studio.library.sources.playerAccess)
             Note("Spotify と Apple Music の曲変更通知に対応します。オンにすると起動中のプレーヤーからも取得し、デスクトップから操作できます。")
-            Toggle("Apple の「メール」と連携", isOn: $studio.library.sources.mail)
-            Note("Gmail などを「メール」に追加して起動してください。最近の受信メールの件名と差出人を取得します。")
             Divider()
         }
         Group {
@@ -602,13 +590,7 @@ struct WidgetReplacementMenu: View {
             }
         }
         Divider()
-        if let size = Slot.matchingSize(
-            for: slot.kind, near: slot.placementCenter, among: studio.current.slots.filter { $0.id != slot.id }),
-            size != slot.rect.size
-        {
-            Button("ほかの「\(slot.kind.title)」とサイズをそろえる") { studio.replace(slot, with: slot.kind) }
-        }
-        Button("標準サイズに戻す") { studio.replace(slot, with: slot.kind, reset: true) }
+        Button("高さを自動調整") { studio.replace(slot, with: slot.kind, reset: true) }
         Button("取り除く", role: .destructive) { studio.remove(slot) }
     }
 }
