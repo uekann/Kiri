@@ -52,6 +52,9 @@ enum Pane: String, CaseIterable {
 final class Studio: ObservableObject {
     @Published var library: Library {
         didSet {
+            if let widgetPicker, !widgetPicker.isAvailable(in: library.draft.current) {
+                self.widgetPicker = nil
+            }
             saveSoon()
             if oldValue.sources != library.sources {
                 let controls = oldValue.sources.playerAccess != library.sources.playerAccess
@@ -65,8 +68,10 @@ final class Studio: ObservableObject {
     @Published var displays: [Display] = Display.connected()
     @Published var previewID = ""
     @Published var selected: UUID?
-    @Published var replacing: UUID?
-    @Published var pane: Pane = .layout
+    @Published var widgetPicker: WidgetPickerTarget?
+    @Published var pane: Pane = .layout {
+        didSet { if pane != .layout { widgetPicker = nil } }
+    }
     @Published var status = ""
     @Published var error = ""
     @Published var busy = false
@@ -225,6 +230,7 @@ final class Studio: ObservableObject {
         refreshVisible()
     }
     func closePreview() {
+        widgetPicker = nil
         editor = nil
         previewWork?.cancel()
         previewWork = nil
@@ -251,7 +257,7 @@ final class Studio: ObservableObject {
         Renderer.queue.asyncAfter(deadline: .now() + 0.11, execute: job)
     }
     func select(_ id: String) {
-        replacing = nil
+        widgetPicker = nil
         selected = nil
         let old = current
         library.draft.selected = id
@@ -264,32 +270,14 @@ final class Studio: ObservableObject {
         status = ""
     }
     func add(_ kind: Kind) {
-        guard let id = current.addWidget(kind) else {
-            error = "「\(kind.title)」を置ける空きがありません。「配置を編集」でスペースを空けてください。"
-            return
-        }
-        selected = id
-        if let list = current.slots.first(where: { $0.id == id })?.columnID {
-            status = "空きのある列\(current.columnNumber(list))の末尾に追加しました。"
-        } else {
-            status = ""
-        }
-        pane = .layout
-        editing = true
+        chooseWidget(kind, for: .add)
     }
     func replace(_ slot: Slot, with kind: Kind, reset: Bool = false) {
-        var layout = current
-        guard layout.replace(slot.id, with: kind, reset: reset) else {
-            error = slot.columnID == nil ? "この列に十分な高さがありません。「配置を編集」で上下に空きを作ってください。" : "リストの高さの上限を超えます。上限を増やすか、間隔を狭くしてください。"
-            return
-        }
-        current = layout
-        replacing = nil
-        selected = slot.id
+        chooseWidget(kind, for: .replace(slot.id), reset: reset)
     }
     func remove(_ slot: Slot) {
         current.removeSlot(slot.id)
-        replacing = nil
+        widgetPicker = nil
         if selected == slot.id { selected = nil }
     }
     func duplicate(blank: Bool) {
@@ -297,7 +285,10 @@ final class Studio: ObservableObject {
         copy.id = UUID().uuidString
         copy.name = blank ? "新規テンプレート" : current.name + " のコピー"
         copy.margin = current.margin
-        if blank { copy.slots.removeAll(); copy.columns = nil }
+        if blank {
+            copy.slots.removeAll()
+            copy.columns = nil
+        }
         library.draft.layouts.append(copy)
         select(copy.id)
         editing = true
