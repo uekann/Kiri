@@ -61,21 +61,21 @@ struct Inspector: View {
                 }
             }.padding(12)
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    switch studio.pane {
-                    case .layout:
-                        if let id = studio.replacing, let slot = studio.current.slots.first(where: { $0.id == id }) {
-                            ReplacementPicker(studio: studio, slot: slot)
-                        } else {
-                            LayoutPane(studio: studio)
+            if studio.pane == .layout, let target = studio.widgetPicker {
+                WidgetPicker(studio: studio, target: target)
+                    .padding(.horizontal, 19).padding(.top, 17)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        switch studio.pane {
+                        case .layout: LayoutPane(studio: studio)
+                        case .wallpaper: WallpaperPane(studio: studio)
+                        case .display: DisplayPane(studio: studio)
+                        case .sources: SourcePane(studio: studio)
                         }
-                    case .wallpaper: WallpaperPane(studio: studio)
-                    case .display: DisplayPane(studio: studio)
-                    case .sources: SourcePane(studio: studio)
-                    }
-                }.padding(.horizontal, 19).padding(.top, 17).padding(.bottom, 25)
-            }.id(studio.pane.rawValue + (studio.replacing?.uuidString ?? ""))
+                    }.padding(.horizontal, 19).padding(.top, 17).padding(.bottom, 25)
+                }.id(studio.pane)
+            }
         }.font(.system(size: 12.5)).toggleStyle(.switch).controlSize(.small)
     }
 }
@@ -113,23 +113,12 @@ struct LayoutPane: View {
             HStack {
                 Text("ウィジェット").foregroundStyle(Color.quiet)
                 Spacer()
-                Menu {
-                    Menu("縦リストを作成") {
-                        ForEach(Kind.allCases) { item in
-                            Button(item.title) { studio.createColumn(item) }
-                        }
-                    }
-                    Divider()
-                    ForEach(Kind.allCases) { item in
-                        Button {
-                            studio.add(item)
-                        } label: {
-                            Label(item.title, systemImage: item.symbol)
-                        }
-                    }
+                Button {
+                    studio.widgetPicker = .add
                 } label: {
                     Label("追加", systemImage: "plus").foregroundStyle(Color.sea)
-                }.menuStyle(.borderlessButton).fixedSize()
+                        .padding(.horizontal, 6).frame(minHeight: 24).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("ウィジェットを追加、または縦リストを作成します")
             }
             if studio.current.slots.isEmpty { Note("「追加」から最初のウィジェットをお選びください。") }
             VStack(spacing: 1) {
@@ -154,7 +143,7 @@ struct LayoutPane: View {
                         }.buttonStyle(.plain)
                         Button {
                             studio.selected = slot.id
-                            studio.replacing = slot.id
+                            studio.widgetPicker = .replace(slot.id)
                         } label: {
                             Image(systemName: "arrow.left.arrow.right").frame(width: 20, height: 20).foregroundStyle(
                                 Color.quiet)
