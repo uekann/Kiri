@@ -1,5 +1,43 @@
 import AppKit
 import ApplicationServices
+import Combine
+
+enum NoticeState: Equatable {
+    case idle, needsPermission, waiting, limited
+
+    var message: String {
+        switch self {
+        case .idle: return "Mac の通知を確認しています"
+        case .needsPermission: return "この Kiri にアクセシビリティの許可が必要です"
+        case .waiting: return "許可済み・新しい通知を待っています"
+        case .limited: return "通知の監視を再試行中です"
+        }
+    }
+}
+
+enum ChatState: Equatable {
+    case local(NoticeState)
+    case off, apiMissing, api
+
+    init(_ kind: Kind, options: Preferences, monitor: NoticeState) {
+        switch options.mode(kind) {
+        case .off: self = .off
+        case .local: self = .local(monitor)
+        case .api: self = (kind == .slack ? options.slack : options.discord).isEmpty ? .apiMissing : .api
+        }
+    }
+
+    func placeholder(badge: String?, error: String?, loaded: Bool) -> String {
+        switch self {
+        case .local(let status):
+            if status == .waiting || status == .limited, let badge { return "Dock のバッジ  " + badge }
+            return status.message
+        case .off: return "「連携」で取得をオフにしています"
+        case .apiMissing: return "「連携」でチャンネル ID とトークンを設定してください"
+        case .api: return error ?? (loaded ? "新着はありません" : "メッセージを取得しています")
+        }
+    }
+}
 
 /// A banner has to identify its application independently of the body of the message.
 struct Banner {
@@ -125,7 +163,11 @@ private enum MacNotices {
 }
 
 /// Receive creation events while a widget is placed. No polling loop or notification database access.
-final class LocalMessages {
+final class LocalMessages: ObservableObject {
+    @Published private(set) var state: NoticeState = .idle
+    private func report(_ new: NoticeState) {
+        if state != new { state = new }
+    }
     private let worker = DispatchQueue(label: "Kiri.banners", qos: .utility)
     private var observer: AXObserver?
     private var watching: pid_t?
@@ -158,15 +200,20 @@ final class LocalMessages {
     }
     deinit { stop() }
     func listen(_ kinds: Set<Kind>, force: Bool = false) {
-        let wanted = kinds.isEmpty || !Self.trusted ? [] : kinds
-        let pid = wanted.isEmpty ? nil : Self.pid("com.apple.notificationcenterui")
-        if wanted == targets, pid == watching {
-            if force && !wanted.isEmpty { schedule() }
+        guard !kinds.isEmpty, Self.trusted else {
+            if !targets.isEmpty { stop() }
+            targets = []
+            report(kinds.isEmpty ? .idle : .needsPermission)
+            return
+        }
+        let pid = Self.pid("com.apple.notificationcenterui")
+        if kinds == targets, pid == watching, state == .waiting {
+            if force { schedule() }
             return
         }
         stop()
-        targets = wanted
-        guard !targets.isEmpty else { return }
+        targets = kinds
+        var subscribed = false
         if let pid {
             var ax: AXObserver?
             let answer = AXObserverCreate(
@@ -183,11 +230,14 @@ final class LocalMessages {
                     kAXWindowCreatedNotification, kAXCreatedNotification, "AXChildrenChanged",
                     kAXLayoutChangedNotification,
                 ] {
-                    AXObserverAddNotification(ax, app, key as CFString, Unmanaged.passUnretained(self).toOpaque())
+                    let result = AXObserverAddNotification(
+                        ax, app, key as CFString, Unmanaged.passUnretained(self).toOpaque())
+                    if result == .success || result == .notificationAlreadyRegistered { subscribed = true }
                 }
                 CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(ax), .commonModes)
             }
         }
+        report(subscribed ? .waiting : .limited)
         schedule()
     }
     private func schedule() {
