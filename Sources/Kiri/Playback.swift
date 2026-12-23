@@ -1,7 +1,7 @@
 import AppKit
 
 /// Observe system playback events only while the Now Playing tile is on screen.
-/// The optional helper is an unmodified Homebrew package. No artwork or timeline polling.
+/// The optional helper is media-control. No artwork or timeline polling.
 final class Playback {
     static var executable: URL? {
         guard let url = Bundle.main.resourceURL?.appendingPathComponent("MediaControl/bin/media-control"),

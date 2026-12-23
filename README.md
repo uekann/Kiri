@@ -2,20 +2,19 @@
 
 Kiri は、壁紙とウィジェットを一緒にデザインできる macOS アプリです。6種類のテンプレートから選び、配置を保ったまま時計や天気、Google カレンダー、再生中の曲、開発ツールの利用状況など22種類のウィジェットを入れ替えられます。
 
+**[Kiri 1.1 をダウンロード（macOS 用 ZIP）](https://github.com/uekann/Kiri/releases/download/v1.1/Kiri-1.1-macOS-universal.zip)**　·　[リリース一覧](https://github.com/uekann/Kiri/releases)　·　[MIT ライセンス](LICENSE)
+
 ![Kiri の6種類のテンプレートと壁紙の表示例。画面内のデータはサンプルです。](Artwork/Templates.jpg)
 
-## ビルドして起動する
+## インストール
 
-macOS 14 以降で、フル版の Xcode をインストールしてから、ターミナルで次のコマンドを実行してください。カレンダーの繰り返し予定の表示には macOS 15 以降が必要です。
+macOS 14 以降の Apple シリコン搭載 Mac と Intel Mac 向けのユニバーサルアプリです。Xcode や Homebrew は不要です。カレンダーの繰り返し予定の表示には macOS 15 以降が必要です。
 
-```sh
-git clone https://github.com/uekann/Kiri.git
-cd Kiri
-Scripts/build.sh
-open Kiri.app
-```
+1. 上のリンクから ZIP をダウンロードして展開します。
+2. `Kiri.app` を「アプリケーション」フォルダに移します。更新する場合は、先にメニューバーから Kiri を終了してください。
+3. `Kiri.app` を開くと、初回はプレビューが表示されます。編集画面を閉じた後も、メニューバーの霞んだ太陽のアイコンから操作できます。
 
-初回はプレビューで開きます。編集画面を閉じた後も、メニューバーの霞んだ太陽のアイコンから操作できます。テスト方法や任意の依存ツールについては[ビルドと保存先](#ビルドと保存先)をご覧ください。
+配布版はアドホック署名で、Developer ID 署名と Apple の公証はありません。初回に開発元を確認できないと表示された場合は、入手元とファイルを確認し、信頼できる場合に限り、[Apple の案内](https://support.apple.com/ja-jp/102445)に従って「システム設定」→「プライバシーとセキュリティ」→「このまま開く」を選択してください。
 
 ## 最初にお試しください
 
@@ -115,9 +114,13 @@ open Kiri.app
 
 ## ビルドと保存先
 
-フル版の Xcode と Swift Package Manager を使います。Xcode 27 で動作を確認しています。通常の設定は `~/Library/Application Support/Kiri` に保存します。Photos に読み込んだ原本のコピー、Rendered に画面別に加工した画像が入ります。
+通常の設定は `~/Library/Application Support/Kiri` に保存します。Photos に読み込んだ原本のコピー、Rendered に画面別に加工した画像が入ります。
+
+ソースからビルドする場合は、フル版の Xcode と Swift Package Manager を使います。Xcode 27 で動作を確認しています。
 
 ```sh
+git clone https://github.com/uekann/Kiri.git
+cd Kiri
 Scripts/test.sh
 Scripts/build.sh
 open Kiri.app
@@ -129,6 +132,12 @@ open Kiri.app
 - `KIRI_DISPLAY_TESTS=1` で接続中の2台以上の画面について、黒帯の境界と壁紙の解像度をメモリ上で検証します。壁紙は変更しません。
 - `KIRI_AGENT_TESTS=1` で実際の Claude Code と Antigravity のセッション索引を読み、ログイン済みの agy から利用枠を取得します。テスト結果には件数だけを出力します。
 
-ビルド時に Homebrew から media-control 0.9.1 を取得してアプリ内に同梱します。Mac 全体へのインストールは行いません。取得できない場合または環境変数 KIRI_MEDIA=0 を指定した場合は、Spotify と Apple Music のみを使えます。ライセンスは [Licenses](Licenses) にあります。
+`Scripts/build.sh` は Homebrew から media-control 0.9.1 を取得してアプリ内に同梱します。Mac 全体へのインストールは行いません。取得できない場合または環境変数 `KIRI_MEDIA=0` を指定した場合は、Spotify と Apple Music のみを使えます。
+
+配布用のユニバーサル版を作成するには、Git と CMake が使える環境で `Scripts/release.sh` を実行してください。指定したバージョンの media-control と MediaRemoteAdapter をソースからビルドし、アプリの ZIP と SHA-256 チェックサムを `.build/releases/` に出力します。
 
 既定はローカル用のアドホック署名です。再ビルドで権限の再許可を求められる場合があります。署名を指定する場合は KIRI_SIGN_IDENTITY を設定してください。テスト用に KIRI_HOME で設定ディレクトリを分離できます。KIRI_DIAGNOSTICS=1 を指定すると更新間隔と表示数が標準エラーに出力されます。壁紙の適用先はテスト用ディレクトリ使用時も実際のデスクトップです。
+
+## ライセンス
+
+Kiri は [MIT ライセンス](LICENSE) で公開しています。同梱している [media-control](Licenses/media-control.txt) と [MediaRemoteAdapter](Licenses/MediaRemoteAdapter.txt) にはそれぞれ BSD 3-Clause ライセンスが適用されます。

@@ -6,18 +6,26 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]
 fi
 config=${CONFIGURATION:-release}
 spm=(--scratch-path .build/xcode -c "$config")
+if [[ "${KIRI_UNIVERSAL:-0}" == 1 ]]; then
+    spm=(--scratch-path .build/universal -c "$config" --arch arm64 --arch x86_64)
+fi
 swift build "${spm[@]}"
 bin="$(swift build "${spm[@]}" --show-bin-path)"
 app="$PWD/Kiri.app"
 staged="$(mktemp -d "$PWD/.build/package.XXXXXX")/Kiri.app"
 mkdir -p "$staged/Contents/"{MacOS,Resources}
 cp "$bin/Kiri" "$staged/Contents/MacOS/Kiri"
+if [[ "$config" == release ]]; then
+    xcrun strip -S "$staged/Contents/MacOS/Kiri"
+fi
 cp Scripts/Info.plist "$staged/Contents/Info.plist"
+cp LICENSE "$staged/Contents/Resources/"
 cp -R Artwork/Wallpapers "$staged/Contents/Resources/"
-if [[ "${KIRI_MEDIA:-1}" == 1 ]] && Scripts/prepare-media.sh; then
+if [[ "${KIRI_MEDIA:-1}" == 1 ]] && { [[ -n "${KIRI_MEDIA_DIR:-}" ]] || Scripts/prepare-media.sh; }; then
+    source_dir="${KIRI_MEDIA_DIR:-.build/audio/media-control/0.9.1}"
     media="$staged/Contents/Resources/MediaControl"
     mkdir -p "$media"
-    cp -R .build/audio/media-control/0.9.1/{bin,lib,Frameworks} "$media/"
+    cp -R "$source_dir"/{bin,lib,Frameworks} "$media/"
     cp -R Licenses "$staged/Contents/Resources/"
 else
     echo "media-control を省略しました。音楽は Spotify と Apple Music に対応します。" >&2

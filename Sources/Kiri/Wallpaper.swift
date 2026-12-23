@@ -87,11 +87,17 @@ enum Storage {
     }
     static func source(_ key: String) -> URL {
         if choices.contains(key) {
-            let directory = Bundle.main.resourceURL?.appendingPathComponent("Wallpapers")
-            let dev = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().appendingPathComponent("Artwork/Wallpapers")
-            let base = (directory.map { FileManager.default.fileExists(atPath: $0.path) } == true) ? directory! : dev
-            return base.appendingPathComponent(key + ".jpg")
+            if let image = Bundle.main.url(forResource: key, withExtension: "jpg", subdirectory: "Wallpapers") {
+                return image
+            }
+            // The Swift package also runs outside an app bundle. Keep the build machine's path out of releases.
+            #if DEBUG
+                let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                    .deletingLastPathComponent()
+            #else
+                let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            #endif
+            return root.appendingPathComponent("Artwork/Wallpapers").appendingPathComponent(key + ".jpg")
         }
         return photos.appendingPathComponent((key as NSString).lastPathComponent)
     }
