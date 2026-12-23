@@ -5,10 +5,7 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 config=${CONFIGURATION:-release}
-spm=(--scratch-path .build/xcode -c "$config")
-if [[ "${KIRI_UNIVERSAL:-0}" == 1 ]]; then
-    spm=(--scratch-path .build/universal -c "$config" --arch arm64 --arch x86_64)
-fi
+spm=(--scratch-path .build/xcode -c "$config" --arch arm64)
 swift build "${spm[@]}"
 bin="$(swift build "${spm[@]}" --show-bin-path)"
 app="$PWD/Kiri.app"
