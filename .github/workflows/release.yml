@@ -1,0 +1,56 @@
+name: Publish Kiri
+on:
+  push:
+    branches: [release]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kiri-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release' && github.repository == 'uekann/Kiri'
+    runs-on: macos-26
+    timeout-minutes: 30
+    environment: kiri-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify version against the last published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          Scripts/check-release.sh "refs/tags/$previous"
+          version="$(plutil -extract CFBundleShortVersionString raw Scripts/Info.plist)"
+          if git show-ref --verify --quiet "refs/tags/v$version"; then exit 1; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Test, build and verify
+        run: |
+          Scripts/test.sh
+          Scripts/release.sh
+      - name: Sign and verify the Sparkle feed and ZIP
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: Scripts/sign-feed.sh
+      - name: Publish the release and update feed together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/release" --jq .commit.sha)" = "$GITHUB_SHA"
+          zip="Kiri-$VERSION-macOS-arm64.zip"
+          (cd .build/releases && shasum -a 256 -c "$zip.sha256")
+          notes="$RUNNER_TEMP/notes.md"
+          printf '**[Kiri %s をダウンロード（Apple シリコン用 ZIP）](https://github.com/%s/releases/download/v%s/%s)**\n\n' "$VERSION" "$GITHUB_REPOSITORY" "$VERSION" "$zip" > "$notes"
+          if [[ -f "ReleaseNotes/$VERSION.md" ]]; then
+            cat "ReleaseNotes/$VERSION.md" >> "$notes"
+          fi
+          cat .github/install.md >> "$notes"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --latest \
+            --title "Kiri $VERSION（Apple シリコン）" --notes-file "$notes" \
+            ".build/releases/$zip" ".build/releases/$zip.sha256" .build/releases/appcast.xml

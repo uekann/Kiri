@@ -123,7 +123,7 @@ struct LayoutPane: View {
             }
             if studio.current.slots.isEmpty { Note("「追加」から最初のウィジェットをお選びください。") }
             VStack(spacing: 1) {
-                ForEach(Array(studio.current.slots.enumerated()), id: \.element.id) { i, slot in
+                ForEach(studio.current.slots) { slot in
                     HStack(spacing: 8) {
                         Button {
                             studio.selected = slot.id
@@ -136,23 +136,12 @@ struct LayoutPane: View {
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain)
                         Menu {
-                            ForEach(Kind.allCases) { item in
-                                Button {
-                                    studio.selected = slot.id
-                                    if studio.current.slots.indices.contains(i) {
-                                        studio.current.slots[i].kind = item
-                                    }
-                                } label: {
-                                    Label(item.title, systemImage: item.symbol)
-                                }
-                            }
-                            Divider()
-                            Button("取り除く", role: .destructive) { studio.remove(slot) }
+                            WidgetReplacementMenu(studio: studio, slot: slot)
                         } label: {
                             Image(systemName: "arrow.left.arrow.right").frame(width: 20, height: 20).foregroundStyle(
                                 Color.quiet)
                         }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("位置を保って入れ替えます")
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("種類に合ったサイズに調整して入れ替えます")
                         if studio.editing {
                             Button {
                                 studio.remove(slot)
@@ -164,7 +153,7 @@ struct LayoutPane: View {
                         studio.selected == slot.id ? Color.sea.opacity(0.12) : Color.white.opacity(0.041))
                 }
             }.clipShape(RoundedRectangle(cornerRadius: 10))
-            if !studio.editing { Note("右端の矢印で、位置と大きさを保ったまま入れ替えられます。") }
+            if !studio.editing { Note("右端の矢印から入れ替えると、種類に合わせてサイズを調整します。周囲に重なる場合は近くの空きに移します。") }
         }
         Divider()
         Heading("スタイル")
@@ -341,6 +330,8 @@ struct DisplayPane: View {
                     } catch { studio.error = error.localizedDescription }
                 }))
         Button("最新のデータを取得") { studio.refreshVisible(force: true) }.buttonStyle(SoftButton())
+        Divider()
+        UpdateSettings()
     }
 }
 struct SourcePane: View {
@@ -596,5 +587,22 @@ struct NoticeAccess: View {
             trusted = LocalMessages.trusted
             studio.refreshVisible()
         }
+    }
+}
+
+struct WidgetReplacementMenu: View {
+    @ObservedObject var studio: Studio
+    let slot: Slot
+    var body: some View {
+        ForEach(Kind.allCases) { item in
+            Button {
+                studio.replace(slot, with: item)
+            } label: {
+                Label(item.title, systemImage: item.symbol)
+            }
+        }
+        Divider()
+        Button("標準サイズに戻す") { studio.replace(slot, with: slot.kind, reset: true) }
+        Button("取り除く", role: .destructive) { studio.remove(slot) }
     }
 }

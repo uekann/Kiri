@@ -5,7 +5,7 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 config=${CONFIGURATION:-release}
-spm=(--scratch-path .build/xcode -c "$config" --arch arm64)
+spm=(--disable-keychain --scratch-path .build/xcode -c "$config" --arch arm64)
 swift build "${spm[@]}"
 bin="$(swift build "${spm[@]}" --show-bin-path)"
 app="$PWD/Kiri.app"
@@ -15,6 +15,9 @@ cp "$bin/Kiri" "$staged/Contents/MacOS/Kiri"
 if [[ "$config" == release ]]; then
     xcrun strip -S "$staged/Contents/MacOS/Kiri"
 fi
+mkdir -p "$staged/Contents/Frameworks"
+ditto "$bin/Sparkle.framework" "$staged/Contents/Frameworks/Sparkle.framework"
+cp -R Licenses "$staged/Contents/Resources/"
 cp Scripts/Info.plist "$staged/Contents/Info.plist"
 cp LICENSE "$staged/Contents/Resources/"
 cp -R Artwork/Wallpapers "$staged/Contents/Resources/"
@@ -23,7 +26,6 @@ if [[ "${KIRI_MEDIA:-1}" == 1 ]] && { [[ -n "${KIRI_MEDIA_DIR:-}" ]] || Scripts/
     media="$staged/Contents/Resources/MediaControl"
     mkdir -p "$media"
     cp -R "$source_dir"/{bin,lib,Frameworks} "$media/"
-    cp -R Licenses "$staged/Contents/Resources/"
 else
     echo "media-control を省略しました。音楽は Spotify と Apple Music に対応します。" >&2
 fi
