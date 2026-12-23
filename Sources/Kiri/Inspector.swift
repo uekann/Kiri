@@ -366,6 +366,10 @@ struct SourcePane: View {
             }
             Link("Weather data by Open-Meteo", destination: URL(string: "https://open-meteo.com/")!).font(.caption)
             Divider()
+            if studio.library.sources.mode(.slack) == .local || studio.library.sources.mode(.discord) == .local {
+                NoticeAccess(studio: studio, monitor: studio.hub.local)
+                Divider()
+            }
             ChannelForm(studio: studio, kind: .slack)
             Divider()
             ChannelForm(studio: studio, kind: .discord)
@@ -409,7 +413,7 @@ struct ChannelForm: View {
                 ForEach(ChannelMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
             if studio.library.sources.mode(kind) == .local {
-                NoticeAccess(studio: studio, monitor: studio.hub.local, kind: kind)
+                NoticeWidgetSetup(studio: studio, monitor: studio.hub.local, kind: kind)
             } else if studio.library.sources.mode(kind) == .api {
                 Note(
                     kind == .slack
@@ -558,63 +562,6 @@ struct AssistantForm: View {
         }
     }
 }
-struct NoticeAccess: View {
-    @ObservedObject var studio: Studio
-    @ObservedObject var monitor: LocalMessages
-    let kind: Kind
-    @State private var trusted = LocalMessages.trusted
-    @State private var checked = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Note("Bot は不要です。Mac に届く新しい通知と Dock のバッジを表示します。過去の投稿は取得しません。")
-            if trusted {
-                Label("この Kiri はアクセシビリティ許可済みです", systemImage: "checkmark.circle.fill")
-                    .font(.caption).foregroundStyle(Color.sea)
-                if monitor.targets.contains(kind) {
-                    Note(
-                        monitor.state == .limited
-                            ? "通知センターへの接続を再試行しています。Dock のバッジは定期的に確認します。"
-                            : "通知を待っています。\(kind.title) のバナーと通知プレビューをオンにしてください。")
-                }
-            } else {
-                Label("この Kiri では許可を確認できません", systemImage: "exclamationmark.circle")
-                    .font(.caption).foregroundStyle(.orange)
-                Note("「アクセシビリティ」で Kiri を許可してください。すでにオンの場合は、古い Kiri を一覧から外し、次のアプリを追加し直してください。")
-                Text(Bundle.main.bundleURL.path).font(.caption.monospaced()).textSelection(.enabled)
-                    .foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
-                Button("この Kiri を Finder で表示") {
-                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                }.buttonStyle(.link)
-                Button("アクセシビリティ設定を開く") { LocalMessages.requestPermission() }
-            }
-            HStack {
-                Button("許可を再確認") {
-                    recheck()
-                    checked = true
-                }
-                if checked { Text(trusted ? "許可済み" : "未許可").font(.caption).foregroundStyle(Color.quiet) }
-            }
-            if !studio.current.slots.contains(where: { $0.kind == kind }) {
-                Note("現在のテンプレートに \(kind.title) はありません。「配置」でウィジェットを追加してください。")
-                Button("\(kind.title) をプレビューに追加") { studio.add(kind) }.buttonStyle(.link)
-            } else if studio.library.draft.hidePrivate && !studio.display.builtin {
-                Note("外部画面の非表示設定が有効です。内蔵画面のプレビューで確認できます。")
-            }
-        }
-        .onAppear { trusted = LocalMessages.trusted }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            recheck()
-        }
-    }
-
-    private func recheck() {
-        trusted = LocalMessages.trusted
-        studio.refreshVisible()
-        studio.hub.recheckNotifications()
-    }
-}
-
 struct WidgetReplacementMenu: View {
     @ObservedObject var studio: Studio
     let slot: Slot

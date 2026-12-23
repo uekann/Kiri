@@ -171,7 +171,11 @@ final class LiveData {
                 self?.tick()
             }.store(in: &observers)
     }
-    func recheckNotifications() { refreshChat(force: true) }
+    func recheckNotifications() {
+        // Settings must also work before either widget has been placed.
+        if monitored.isEmpty { local.checkAuthorization() }
+        refreshChat(force: true)
+    }
 
     // Permission and delivery are separate. A widget can render the actual state before the first AX read,
     // even when no app has posted a banner and the Dock has no badge.
