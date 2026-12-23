@@ -145,7 +145,6 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow, closing === window else { return }
-        studio.replacing = nil
         studio.closePreview()
         NSApp.setActivationPolicy(.accessory)
         window = nil

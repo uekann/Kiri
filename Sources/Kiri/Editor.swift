@@ -129,6 +129,7 @@ struct StudioView: View {
                 if studio.library.active != nil {
                     Button("適用した設定に戻す") {
                         if let saved = studio.library.active {
+                            studio.widgetPicker = nil
                             studio.library.draft = saved
                             studio.selected = nil
                         }
