@@ -47,6 +47,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.delegate = self
         item.menu = menu
         makeMenus()
+        KiriUpdates.shared.indicatorChanged = { [weak self] hasUpdate in
+            self?.item.button?.image = NSImage(
+                systemSymbolName: hasUpdate ? "arrow.down.circle.fill" : "sun.haze.fill",
+                accessibilityDescription: hasUpdate ? "Kiri の更新があります" : "Kiri")
+            self?.item.button?.toolTip = hasUpdate ? "Kiri の更新があります" : "Kiri"
+        }
+        KiriUpdates.shared.start()
         studio.start()
         let event = NSAppleEventManager.shared().currentAppleEvent
         let atLogin =
@@ -64,6 +71,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let app = NSMenuItem()
         main.addItem(app)
         let about = NSMenu()
+        about.addItem(withTitle: "Kiri のアップデートを確認…", action: #selector(checkForUpdate), keyEquivalent: "").target =
+            self
         about.addItem(withTitle: "Kiri を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         app.submenu = about
         let edit = NSMenuItem()
@@ -94,6 +103,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             add(studio.paused ? "ウィジェットを再表示" : "ウィジェットを非表示", #selector(toggle))
         }
         add("データを更新", #selector(refresh))
+        add(KiriUpdates.shared.title, #selector(checkForUpdate))
         menu.addItem(.separator())
         add("Kiri を終了", #selector(quit), "q")
     }
@@ -132,6 +142,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         studio.closePreview()
         window = nil
     }
+    @MainActor @objc private func checkForUpdate() { KiriUpdates.shared.check() }
     @objc private func toggle() { studio.paused.toggle() }
     @objc private func refresh() { studio.refreshVisible(force: true) }
     @objc private func quit() { NSApp.terminate(nil) }

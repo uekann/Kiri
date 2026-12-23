@@ -43,6 +43,8 @@ struct Slot: Identifiable, Codable, Equatable {
     var id = UUID()
     var kind: Kind
     var rect: CGRect
+    var anchor: CGPoint?
+    var rememberedSizes: [String: CGSize]?
     init(_ kind: Kind, _ x: Double, _ y: Double, _ w: Double, _ h: Double) {
         self.kind = kind
         rect = CGRect(x: x, y: y, width: w, height: h)
@@ -59,14 +61,8 @@ struct Slot: Identifiable, Codable, Equatable {
             x: max(0, min(1 - width, r.minX)), y: max(0, min(1 - height, r.minY)), width: width, height: height)
     }
     static func new(_ kind: Kind, among others: [Slot]) -> Slot {
-        let size: (Double, Double)
-        switch kind {
-        case .month: size = (0.21, 0.32)
-        case .clock: size = (0.32, 0.20)
-        case .memory, .disk, .cpu, .battery, .network: size = (0.19, 0.08)
-        case .weather: size = (0.32, 0.14)
-        default: size = (0.22, 0.19)
-        }
+        let dims = kind.sizing.preferred
+        let size = (dims.width, dims.height)
         var best = Slot(kind, 0.03, 0.03, size.0, size.1)
         var score = Double.infinity
         for y in stride(from: 0.03, through: 0.98 - size.1, by: 0.025) {

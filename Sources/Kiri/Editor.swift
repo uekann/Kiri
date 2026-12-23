@@ -24,6 +24,7 @@ struct SoftButton: ButtonStyle {
 }
 struct StudioView: View {
     @ObservedObject var studio: Studio
+    @ObservedObject private var updates = KiriUpdates.shared
     @State private var dropping = false
     @State private var restore = false
     var body: some View {
@@ -106,6 +107,14 @@ struct StudioView: View {
                     .background(.white.opacity(0.075), in: Capsule())
             }
             Spacer()
+            if let version = updates.available {
+                Button {
+                    updates.check()
+                } label: {
+                    Label(version + " に更新…", systemImage: "arrow.down.circle")
+                }
+                .buttonStyle(SoftButton()).foregroundStyle(Color.sea)
+            }
             if studio.library.active != nil {
                 Button {
                     studio.paused.toggle()
@@ -116,6 +125,7 @@ struct StudioView: View {
             Menu {
                 Button("画像を読み込む…") { studio.pickPhoto() }
                 Button("データを更新") { studio.refreshVisible(force: true) }
+                Button(updates.title) { updates.check() }
                 if studio.library.active != nil {
                     Button("適用した設定に戻す") {
                         if let saved = studio.library.active {
@@ -362,22 +372,9 @@ struct EditableTile: View {
             }
         }
         .contextMenu {
-            ForEach(Kind.allCases) { kind in
-                Button {
-                    replace(kind)
-                } label: {
-                    Label(kind.title, systemImage: kind.symbol)
-                }
-            }
-            Divider()
-            Button("取り除く", role: .destructive) { studio.remove(slot) }
+            WidgetReplacementMenu(studio: studio, slot: slot)
         }.help(slot.kind.title + "  ·  右クリックで入れ替え")
         .position(x: frame.midX, y: frame.midY)
-    }
-    func replace(_ kind: Kind) {
-        if let i = studio.current.slots.firstIndex(where: { $0.id == slot.id }) {
-            studio.current.slots[i].kind = kind
-        }
     }
     func drag(resize: Bool) -> some Gesture {
         DragGesture(minimumDistance: 1, coordinateSpace: .named("screen")).onChanged { value in
@@ -398,7 +395,7 @@ struct EditableTile: View {
                 if abs(rect.midX - 0.5) < 0.006 { rect.origin.x = (1 - rect.width) / 2 }
                 if abs(rect.midY - 0.5) < 0.006 { rect.origin.y = (1 - rect.height) / 2 }
             }
-            studio.current.slots[i].rect = Slot.clamped(rect)
+            studio.current.slots[i].placeManually(rect)
         }.onEnded { _ in start = nil }
     }
 }
