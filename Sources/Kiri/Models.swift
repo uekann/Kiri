@@ -47,6 +47,7 @@ struct Slot: Identifiable, Codable, Equatable {
     var rememberedSizes: [String: CGSize]?
     var columnID: UUID?
     var heightTier: Int?
+    var freeSize: CGSize?
     var designFrame: CGRect?
     init(_ kind: Kind, _ x: Double, _ y: Double, _ w: Double, _ h: Double) {
         self.kind = kind
@@ -119,7 +120,13 @@ struct Layout: Identifiable, Codable, Equatable {
     }
     var builtin: Bool { Self.presets.contains { $0.id == id } }
 
-    static let presets = [
+    static let presets: [Layout] = templates.map { original in
+        var layout = original
+        layout.adoptPresetColumns()
+        return layout
+    }
+
+    private static let templates = [
         Layout(
             id: "garden", name: "木漏れ日", wallpaper: "grove", effects: Effects(blur: 6, dim: 0.17), theme: Theme(),
             slots: [
@@ -200,6 +207,7 @@ enum Output: String, CaseIterable, Codable {
 struct Project: Codable, Equatable {
     var layouts = Layout.presets
     mutating func addMissingPresets() {
+        for i in layouts.indices { layouts[i].adoptPresetColumns() }
         let saved = Set(layouts.map(\.id))
         layouts.append(contentsOf: Layout.presets.filter { !saved.contains($0.id) })
     }

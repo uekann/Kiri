@@ -3,6 +3,9 @@ import XCTest
 @testable import Kiri
 
 final class WidgetSizingTests: XCTestCase {
+    private var blank: Layout {
+        Layout(id: "custom", name: "テスト", wallpaper: "grove", effects: Effects(), theme: Theme(), slots: [])
+    }
     func testGardenDiskToCodexUsesTheExistingQuotaDimensions() throws {
         var layout = try XCTUnwrap(Layout.presets.first { $0.id == "garden" })
         layout.margin = 0.09
@@ -38,7 +41,7 @@ final class WidgetSizingTests: XCTestCase {
     }
 
     func testColumnWidthWinsOverPeersAndOldSizes() throws {
-        var layout = Layout.presets[0]
+        var layout = blank
         let peer = Slot(.gravityLimits, 0.05, 0.1, 0.28, 0.27)
         let disk = Slot(.disk, 0.60, 0.28, 0.18, 0.09)
         layout.slots = [peer, disk]
@@ -102,7 +105,7 @@ final class WidgetSizingTests: XCTestCase {
         }
     }
     func testManualSizesSurviveSavingAndRepeatedReplacement() throws {
-        var layout = Layout.presets[0]
+        var layout = blank
         let slot = Slot(.memory, 0.4, 0.4, 0.22, 0.07)
         layout.slots = [slot]
         layout.replace(slot.id, with: .agenda)
@@ -127,7 +130,7 @@ final class WidgetSizingTests: XCTestCase {
         XCTAssertEqual(restored.slots[0].rect.height, Kind.discord.sizing.preferred.height)
     }
     func testNoSpaceLeavesOriginalIntact() {
-        var layout = Layout.presets[0]
+        var layout = blank
         let slot = Slot(.battery, 0, 0, 0.12, 0.06)
         layout.slots = [slot, Slot(.agenda, 0, 0.07, 1, 0.93)]
         let original = layout
@@ -138,7 +141,7 @@ final class WidgetSizingTests: XCTestCase {
 
 extension WidgetSizingTests {
     func testNineGridSizesAndUnobstructedResize() throws {
-        var layout = Layout.presets[0]
+        var layout = blank
         let slot = Slot(.mail, 0.4, 0.45, 0.2, 0.1)
         layout.slots = [slot]
         var sizes = Set<String>()
@@ -156,8 +159,7 @@ extension WidgetSizingTests {
     }
 
     func testColumnReflowCapacityPersistenceAndRemoval() throws {
-        var layout = Layout.presets[0]
-        layout.slots = []
+        var layout = blank
         let top = try XCTUnwrap(layout.createColumn(startingWith: .disk))
         var list = try XCTUnwrap(layout.columns?.first)
         list.gap = 1

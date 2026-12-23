@@ -302,6 +302,8 @@ struct Tile: NSViewRepresentable {
     }
 }
 struct CanvasView: View {
+    @State private var drag: SlotDrag?
+
     @ObservedObject var studio: Studio
     var body: some View {
         GeometryReader { proxy in
@@ -318,12 +320,8 @@ struct CanvasView: View {
                 if studio.previewWidgets {
                     if studio.editing && studio.pane == .layout {
                         ForEach(layout.columns ?? []) { column in
-                            let b = column.bounds
-                            RoundedRectangle(cornerRadius: 6).stroke(
-                                Color.sea.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
-                            .frame(width: area.width * b.width, height: area.height * b.height)
-                            .position(x: area.minX + area.width * b.midX, y: area.minY + area.height * b.midY)
-                            .allowsHitTesting(false)
+                            ColumnGuide(studio: studio, column: column, area: area, drag: drag)
+                                .allowsHitTesting(false)
                         }
                     }
                     ForEach(layout.slots) { slot in
@@ -338,11 +336,24 @@ struct CanvasView: View {
                             .allowsHitTesting(false).frame(width: frame.width, height: frame.height)
                             .position(x: frame.midX, y: frame.midY)
                         } else {
-                            EditableTile(studio: studio, slot: slot, area: area)
+                            EditableTile(studio: studio, slot: slot, area: area, drag: $drag)
+                                .zIndex(slot.id == drag?.id ? 1 : 0)
+                        }
+                    }
+                    if studio.editing && studio.pane == .layout {
+                        ForEach(layout.columns ?? []) { column in
+                            ColumnHandle(studio: studio, column: column, area: area)
+                                .allowsHitTesting(drag == nil)
+                        }
+                        if let drag, let column = layout.dropTarget(at: drag.cursor) {
+                            InsertionGuide(layout: layout, column: column, area: area, drag: drag)
+                                .allowsHitTesting(false).zIndex(2)
                         }
                     }
                 }
             }.coordinateSpace(name: "screen")
+                .onChange(of: studio.editing) { _, _ in drag = nil }
+                .onChange(of: studio.current.id) { _, _ in drag = nil }
         }
     }
 }
@@ -350,69 +361,91 @@ struct EditableTile: View {
     @ObservedObject var studio: Studio
     let slot: Slot
     let area: CGRect
-    @State private var start: CGRect?
+    @Binding var drag: SlotDrag?
+    @State private var resizeStart: CGRect?
     @State private var hover = false
+    @GestureState private var isDragging = false
     var chosen: Bool { studio.selected == slot.id && studio.pane == .layout }
     var body: some View {
         let frame = slot.frame(in: area)
         let privacy = studio.library.draft.hidePrivate && !studio.display.builtin && slot.kind.privateData
-        Tile(
-            kind: slot.kind, theme: studio.current.theme, hub: studio.hub, redact: privacy,
-            controls: studio.library.sources.playerAccess
-        )
-        .allowsHitTesting(false).frame(width: frame.width, height: frame.height)
-        .contentShape(Rectangle())
-        .background(chosen ? Color.sea.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: studio.current.theme.hasRoundCorners ? 6 : 0))
-        .overlay(
-            RoundedRectangle(cornerRadius: studio.current.theme.hasRoundCorners ? 6 : 0).stroke(
-                chosen || hover ? Color.sea : .white.opacity(studio.editing ? 0.32 : 0),
-                style: StrokeStyle(lineWidth: chosen ? 1.5 : 1, dash: studio.editing && !chosen ? [4, 3] : []))
-        )
-        .onHover { hover = $0 }
-        .onTapGesture {
-            studio.selected = slot.id
-            studio.pane = .layout
-        }
-        .gesture(drag(resize: false), including: studio.editing ? .all : .none)
-        .overlay(alignment: .bottomTrailing) {
-            if chosen && studio.editing && slot.columnID == nil {
-                Circle().fill(Color.sea).frame(width: 10, height: 10)
-                    .overlay(Circle().stroke(Color.shell, lineWidth: 1)).padding(4)
-                    .contentShape(Rectangle()).offset(x: 7, y: 7).gesture(drag(resize: true))
+        let offset = drag?.id == slot.id ? drag?.offset ?? .zero : .zero
+        Color.clear.frame(width: frame.width, height: frame.height)
+            .overlay {
+                Tile(
+                    kind: slot.kind, theme: studio.current.theme, hub: studio.hub, redact: privacy,
+                    controls: studio.library.sources.playerAccess
+                )
+                .allowsHitTesting(false)
             }
-        }
-        .contextMenu {
-            WidgetReplacementMenu(studio: studio, slot: slot)
-        }.help(slot.kind.title + "  ·  右クリックで入れ替え")
-        .position(x: frame.midX, y: frame.midY)
-    }
-    func drag(resize: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 1, coordinateSpace: .named("screen")).onChanged { value in
-            guard studio.editing, let i = studio.current.slots.firstIndex(where: { $0.id == slot.id }) else { return }
-            if start == nil {
-                start = studio.current.column(slot.columnID)?.bounds ?? slot.rect
+            .contentShape(Rectangle())
+            .background(
+                chosen ? Color.sea.opacity(0.08) : Color.clear,
+                in: RoundedRectangle(cornerRadius: studio.current.theme.hasRoundCorners ? 6 : 0)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: studio.current.theme.hasRoundCorners ? 6 : 0).stroke(
+                    chosen || hover ? Color.sea : .white.opacity(studio.editing ? 0.32 : 0),
+                    style: StrokeStyle(lineWidth: chosen ? 1.5 : 1, dash: studio.editing && !chosen ? [4, 3] : []))
+            )
+            .onHover { hover = $0 }
+            .onTapGesture {
                 studio.selected = slot.id
+                studio.pane = .layout
             }
-            guard var rect = start else { return }
-            let dx = value.translation.width / area.width
-            let dy = value.translation.height / area.height
-            if resize {
-                rect.size.width = max(0.08, min(1 - rect.minX, rect.width + dx))
-                rect.size.height = max(0.045, min(1 - rect.minY, rect.height + dy))
-            } else {
-                rect.origin.x += dx
-                rect.origin.y += dy
-                if abs(rect.midX - 0.5) < 0.006 { rect.origin.x = (1 - rect.width) / 2 }
-                if abs(rect.midY - 0.5) < 0.006 { rect.origin.y = (1 - rect.height) / 2 }
+            .gesture(moveGesture, including: studio.editing && studio.pane == .layout ? .all : .none)
+            .onChange(of: isDragging) { _, active in
+                if !active && drag?.id == slot.id { drag = nil }
             }
-            var layout = studio.current
-            if var list = layout.column(slot.columnID) {
-                list.origin = rect.origin
-                if layout.configure(list) { studio.current = layout }
-            } else if !layout.reservations.contains(where: { $0.intersects(Slot.clamped(rect)) }) {
-                layout.slots[i].placeManually(rect)
+            .overlay(alignment: .bottomTrailing) {
+                if chosen && studio.editing && slot.columnID == nil {
+                    Circle().fill(Color.sea).frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(Color.shell, lineWidth: 1)).padding(4)
+                        .contentShape(Rectangle()).offset(x: 7, y: 7).gesture(resizeGesture)
+                }
+            }
+            .contextMenu {
+                WidgetReplacementMenu(studio: studio, slot: slot)
+            }.help(slot.kind.title + "  ·  右クリックで入れ替え")
+            .opacity(drag?.id == slot.id ? 0.50 : 1)
+            .position(x: frame.midX + offset.width, y: frame.midY + offset.height)
+    }
+
+    private var moveGesture: some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named("screen"))
+            .updating($isDragging) { _, state, _ in state = true }
+            .onChanged { value in
+                guard studio.editing, studio.pane == .layout else { return }
+                if drag == nil { studio.selected = slot.id }
+                drag = SlotDrag(slot: slot, area: area, gesture: value)
+            }
+            .onEnded { value in
+                defer { drag = nil }
+                guard studio.editing, studio.pane == .layout else { return }
+                let final = SlotDrag(slot: slot, area: area, gesture: value)
+                var layout = studio.current
+                guard layout.drop(slot.id, at: final.cursor, frame: final.proposed) else {
+                    studio.status =
+                        layout.dropTarget(at: final.cursor) == nil
+                        ? "ほかの枠に重なるため元の位置に戻しました" : "縦リストの上限を超えるため元の位置に戻しました"
+                    return
+                }
+                studio.status = ""
                 studio.current = layout
             }
-        }.onEnded { _ in start = nil }
+    }
+
+    private var resizeGesture: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .named("screen")).onChanged { value in
+            guard studio.editing, let i = studio.current.slots.firstIndex(where: { $0.id == slot.id }) else { return }
+            if resizeStart == nil { resizeStart = slot.rect }
+            guard var rect = resizeStart else { return }
+            rect.size.width = max(0.08, min(1 - rect.minX, rect.width + value.translation.width / area.width))
+            rect.size.height = max(0.045, min(1 - rect.minY, rect.height + value.translation.height / area.height))
+            var layout = studio.current
+            guard !layout.obstacles(excluding: slot.id).contains(where: { $0.intersects(rect) }) else { return }
+            layout.slots[i].placeManually(rect)
+            studio.current = layout
+        }.onEnded { _ in resizeStart = nil }
     }
 }

@@ -264,12 +264,16 @@ final class Studio: ObservableObject {
         status = ""
     }
     func add(_ kind: Kind) {
-        guard let slot = Slot.new(kind, among: current.slots, reserved: current.reservations) else {
+        guard let id = current.addWidget(kind) else {
             error = "「\(kind.title)」を置ける空きがありません。「配置を編集」でスペースを空けてください。"
             return
         }
-        current.slots.append(slot)
-        selected = slot.id
+        selected = id
+        if let list = current.slots.first(where: { $0.id == id })?.columnID {
+            status = "空きのある列\(current.columnNumber(list))の末尾に追加しました。"
+        } else {
+            status = ""
+        }
         pane = .layout
         editing = true
     }
